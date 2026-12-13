@@ -1,8 +1,16 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Search } from 'lucide-react-native';
-import type { AirportCode, DealSearchInput, DurationPreset, Region } from '../types/deals';
-import { DURATION_LABELS, ORIGIN_LABELS, REGION_LABELS, formatNumber } from '../lib/format';
+import { Minus, Plus, Search } from 'lucide-react-native';
+import {
+  CUSTOM_NIGHTS_MAX,
+  CUSTOM_NIGHTS_MIN,
+  type AirportCode,
+  type DealSearchInput,
+  type DurationPreset,
+  type Region,
+} from '../types/deals';
+import { DURATION_LABELS, ORIGIN_LABELS, REGION_LABELS, formatHufShort, formatNumber } from '../lib/format';
+import { clampNights, presetTargetNights, resolveTripNights } from '../lib/providers/dealSelection';
 import { dealSearchSchema } from '../lib/validation/dealSearch';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 import { Chip } from './Chip';
@@ -15,10 +23,9 @@ export const DEFAULT_SEARCH: DealSearchInput = {
 };
 
 const BUDGET_PRESETS = [100_000, 200_000, 350_000, 500_000];
-
 const ORIGINS = Object.keys(ORIGIN_LABELS) as AirportCode[];
 const REGIONS = Object.keys(REGION_LABELS) as Region[];
-const DURATIONS = Object.keys(DURATION_LABELS) as DurationPreset[];
+const PRESETS: Exclude<DurationPreset, 'custom'>[] = ['weekend', 'short_trip', 'one_week', 'two_weeks'];
 
 type FieldErrors = Partial<Record<keyof DealSearchInput, string>>;
 
@@ -28,15 +35,34 @@ interface SearchFormProps {
   onSubmit: (input: DealSearchInput) => void;
 }
 
-export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Ajánlatok keresése', onSubmit }: SearchFormProps) {
+export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Keresés', onSubmit }: SearchFormProps) {
   const [budgetText, setBudgetText] = useState(String(initialValue.budgetHuf));
   const [origin, setOrigin] = useState(initialValue.origin);
   const [region, setRegion] = useState(initialValue.region);
   const [duration, setDuration] = useState(initialValue.duration);
+  const [nightsText, setNightsText] = useState(String(resolveTripNights(initialValue).target));
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const budgetDigits = budgetText.replace(/\D/g, '');
   const budgetDisplay = budgetDigits ? formatNumber(Number(budgetDigits)) : '';
+  const nights = nightsText ? Number(nightsText) : Number.NaN;
+
+  const clearError = (field: keyof DealSearchInput) =>
+    setErrors((e) => (e[field] ? { ...e, [field]: undefined } : e));
+
+  const pickPreset = (preset: Exclude<DurationPreset, 'custom'>) => {
+    setDuration(preset);
+    setNightsText(String(presetTargetNights(preset)));
+    clearError('customNights');
+  };
+
+  const setCustomNights = (value: number | string) => {
+    setDuration('custom');
+    setNightsText(typeof value === 'number' ? String(clampNights(value)) : value);
+    clearError('customNights');
+  };
+
+  const step = (delta: number) => setCustomNights(Number.isNaN(nights) ? CUSTOM_NIGHTS_MIN : nights + delta);
 
   const handleSubmit = () => {
     const result = dealSearchSchema.safeParse({
@@ -44,6 +70,7 @@ export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Aján
       origin,
       region,
       duration,
+      customNights: duration === 'custom' ? nights : undefined,
     });
     if (!result.success) {
       const next: FieldErrors = {};
@@ -60,73 +87,107 @@ export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Aján
 
   return (
     <View style={styles.form}>
-      <View style={styles.field}>
-        <Text style={styles.label}>
-          Mennyit szánsz rá összesen?
-        </Text>
-        <View style={[styles.budgetBox, errors.budgetHuf && styles.budgetBoxError]}>
+      <Field label="Keret / fő" error={errors.budgetHuf}>
+        <View style={[styles.budgetBox, errors.budgetHuf && styles.inputError]}>
           <TextInput
             value={budgetDisplay}
             onChangeText={(text) => {
               setBudgetText(text.replace(/\D/g, '').slice(0, 7));
-              if (errors.budgetHuf) setErrors((e) => ({ ...e, budgetHuf: undefined }));
+              clearError('budgetHuf');
             }}
             keyboardType="number-pad"
             returnKeyType="done"
-            placeholder="pl. 200 000"
+            placeholder="200 000"
             placeholderTextColor={colors.inkFaint}
             style={styles.budgetInput}
-            accessibilityLabel="Teljes keret forintban"
+            accessibilityLabel="Teljes keret forintban, repjegy, szállás és költés együtt"
             maxLength={10}
           />
           <Text style={styles.currency}>Ft</Text>
         </View>
-        {errors.budgetHuf ? (
-          <Text style={styles.error}>{errors.budgetHuf}</Text>
-        ) : (
-          <Text style={styles.hint}>Repjegy, szállás és költőpénz együtt, 1 főre.</Text>
-        )}
         <View style={styles.chipRow}>
           {BUDGET_PRESETS.map((preset) => (
             <Chip
               key={preset}
-              label={formatNumber(preset)}
+              label={formatHufShort(preset)}
               selected={Number(budgetDigits) === preset}
               onPress={() => {
                 setBudgetText(String(preset));
-                setErrors((e) => ({ ...e, budgetHuf: undefined }));
+                clearError('budgetHuf');
               }}
             />
           ))}
         </View>
-      </View>
+      </Field>
 
-      <View style={styles.field}>
-        <Text style={styles.label}>Honnan indulsz?</Text>
-        <View style={styles.chipRow}>
-          {ORIGINS.map((code) => (
-            <Chip key={code} label={ORIGIN_LABELS[code]} selected={origin === code} onPress={() => setOrigin(code)} />
-          ))}
+      <Field label="Indulás">
+        <View style={styles.segmented} accessibilityRole="radiogroup">
+          {ORIGINS.map((code) => {
+            const selected = origin === code;
+            return (
+              <Pressable
+                key={code}
+                onPress={() => setOrigin(code)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                accessibilityLabel={ORIGIN_LABELS[code]}
+                style={[styles.segment, selected && styles.segmentSelected]}
+              >
+                <Text style={[styles.segmentCode, selected && styles.segmentCodeSelected]}>{code}</Text>
+                <Text style={[styles.segmentCity, selected && styles.segmentCitySelected]} numberOfLines={1}>
+                  {ORIGIN_LABELS[code]}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
-      </View>
+      </Field>
 
-      <View style={styles.field}>
-        <Text style={styles.label}>Merre mennél?</Text>
+      <Field label="Cél">
         <View style={styles.chipRow}>
           {REGIONS.map((key) => (
             <Chip key={key} label={REGION_LABELS[key]} selected={region === key} onPress={() => setRegion(key)} />
           ))}
         </View>
-      </View>
+      </Field>
 
-      <View style={styles.field}>
-        <Text style={styles.label}>Meddig maradnál?</Text>
+      <Field label="Hossz" error={errors.customNights}>
         <View style={styles.chipRow}>
-          {DURATIONS.map((key) => (
-            <Chip key={key} label={DURATION_LABELS[key]} selected={duration === key} onPress={() => setDuration(key)} />
+          {PRESETS.map((key) => (
+            <Chip key={key} label={DURATION_LABELS[key]} selected={duration === key} onPress={() => pickPreset(key)} />
           ))}
         </View>
-      </View>
+        <View style={[styles.stepper, duration === 'custom' && styles.stepperActive, errors.customNights && styles.inputError]}>
+          <StepButton
+            label="Egy éjszakával kevesebb"
+            disabled={!Number.isNaN(nights) && nights <= CUSTOM_NIGHTS_MIN}
+            onPress={() => step(-1)}
+          >
+            <Minus size={20} color={colors.ink} />
+          </StepButton>
+          <View style={styles.stepperValue}>
+            <TextInput
+              value={nightsText}
+              onChangeText={(text) => setCustomNights(text.replace(/\D/g, '').slice(0, 2))}
+              onBlur={() => !Number.isNaN(nights) && setNightsText(String(clampNights(nights)))}
+              keyboardType="number-pad"
+              returnKeyType="done"
+              maxLength={2}
+              selectTextOnFocus
+              style={styles.nightsInput}
+              accessibilityLabel={`Éjszakák száma, ${CUSTOM_NIGHTS_MIN}–${CUSTOM_NIGHTS_MAX}`}
+            />
+            <Text style={styles.nightsUnit}>éj</Text>
+          </View>
+          <StepButton
+            label="Egy éjszakával több"
+            disabled={!Number.isNaN(nights) && nights >= CUSTOM_NIGHTS_MAX}
+            onPress={() => step(1)}
+          >
+            <Plus size={20} color={colors.ink} />
+          </StepButton>
+        </View>
+      </Field>
 
       <Pressable
         onPress={handleSubmit}
@@ -140,6 +201,42 @@ export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Aján
   );
 }
 
+function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      {children}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+function StepButton({
+  label,
+  disabled,
+  onPress,
+  children,
+}: {
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      hitSlop={4}
+      style={({ pressed }) => [styles.stepButton, pressed && styles.stepButtonPressed, disabled && styles.stepButtonDisabled]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   form: {
     gap: spacing.xl,
@@ -148,39 +245,37 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   label: {
-    fontSize: 16,
+    fontSize: 12,
     fontWeight: '700',
-    color: colors.ink,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    color: colors.inkMuted,
   },
   budgetBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 60,
+    minHeight: 64,
     paddingHorizontal: spacing.lg,
     borderRadius: radius.md,
     borderWidth: 1.5,
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  budgetBoxError: {
+  inputError: {
     borderColor: colors.danger,
   },
   budgetInput: {
     flex: 1,
-    fontSize: 28,
-    fontWeight: '700',
+    fontSize: 30,
+    fontWeight: '800',
     color: colors.ink,
     paddingVertical: spacing.sm,
     fontVariant: ['tabular-nums'],
   },
   currency: {
-    fontSize: 20,
-    fontWeight: '600',
-    color: colors.inkMuted,
-  },
-  hint: {
-    fontSize: 13,
-    color: colors.inkMuted,
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.inkFaint,
   },
   error: {
     fontSize: 13,
@@ -192,8 +287,91 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.sm,
   },
-  submit: {
+  segmented: {
+    flexDirection: 'row',
+    padding: 4,
+    gap: 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
+  segment: {
+    flex: 1,
     minHeight: TOUCH_TARGET + 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+  },
+  segmentSelected: {
+    backgroundColor: colors.surface,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  segmentCode: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.inkMuted,
+  },
+  segmentCodeSelected: {
+    color: colors.primary,
+  },
+  segmentCity: {
+    fontSize: 12,
+    color: colors.inkFaint,
+  },
+  segmentCitySelected: {
+    color: colors.inkMuted,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 6,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  stepperActive: {
+    borderColor: colors.primary,
+  },
+  stepButton: {
+    width: TOUCH_TARGET,
+    height: TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceMuted,
+  },
+  stepButtonPressed: {
+    backgroundColor: colors.border,
+  },
+  stepButtonDisabled: {
+    opacity: 0.35,
+  },
+  stepperValue: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: spacing.xs,
+  },
+  nightsInput: {
+    minWidth: 44,
+    fontSize: 24,
+    fontWeight: '800',
+    textAlign: 'center',
+    color: colors.ink,
+    paddingVertical: spacing.xs,
+    fontVariant: ['tabular-nums'],
+  },
+  nightsUnit: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.inkMuted,
+  },
+  submit: {
+    minHeight: TOUCH_TARGET + 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

@@ -1,30 +1,28 @@
-import { memo, type ComponentType } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import {
-  BedDouble,
-  CalendarDays,
-  ExternalLink,
-  Info,
-  Plane,
-  Sparkles,
-  TriangleAlert,
-  Wallet,
-  type LucideProps,
-} from 'lucide-react-native';
+import { ArrowUpRight, Bus, Heart, Plane, Share2, Sparkles } from 'lucide-react-native';
 import type { TravelDeal } from '../types/deals';
-import { formatHuf } from '../lib/format';
-import { buildAffiliateUrl } from '../lib/affiliate/buildAffiliateUrl';
+import { ITINERARY_PRICE_HUF } from '../types/itinerary';
+import { formatHuf, formatNumber, formatStops } from '../lib/format';
+import { buildAffiliateUrl, dealFlightUrl } from '../lib/affiliate/buildAffiliateUrl';
+import { getOriginTransferCostHuf } from '../lib/data/cityCostEstimates';
 import { openExternalUrl } from '../lib/openExternalUrl';
+import { buildDealShareMessage, shareText } from '../lib/share/shareText';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 
 interface DealCardProps {
   deal: TravelDeal;
   onOpenItinerary: (deal: TravelDeal) => void;
+  saved: boolean;
+  onToggleSave: (deal: TravelDeal) => void;
+  /** The searched budget, for the budget delta pill and the share text. */
+  budgetHuf?: number;
 }
 
-function DealCardBase({ deal, onOpenItinerary }: DealCardProps) {
-  const perNight = Math.round(deal.totalEstimatedHuf / deal.durationNights);
+function DealCardBase({ deal, onOpenItinerary, saved, onToggleSave, budgetHuf }: DealCardProps) {
+  const transferHuf = getOriginTransferCostHuf(deal.origin);
 
+  const openFlight = () => openExternalUrl(dealFlightUrl(deal));
   const openStay = () =>
     openExternalUrl(
       buildAffiliateUrl({
@@ -34,10 +32,13 @@ function DealCardBase({ deal, onOpenItinerary }: DealCardProps) {
         durationNights: deal.durationNights,
       }),
     );
+  const share = () =>
+    shareText(buildDealShareMessage(deal, budgetHuf), `${deal.destinationCity} – ${deal.durationNights} éjszaka`);
 
   return (
     <View style={styles.card}>
-      <View style={styles.headerRow}>
+      {/* Destination + nights */}
+      <View style={styles.topRow}>
         <View style={styles.titleBlock}>
           <Text style={styles.city} accessibilityRole="header" numberOfLines={1}>
             {deal.destinationCity}
@@ -46,99 +47,205 @@ function DealCardBase({ deal, onOpenItinerary }: DealCardProps) {
             {deal.destinationCountry} · {deal.airportCode}
           </Text>
         </View>
-        <View style={styles.nightsPill}>
-          <CalendarDays size={14} color={colors.primary} />
-          <Text style={styles.nightsText}>{deal.durationNights} éj</Text>
+        <View style={styles.nightsBadge}>
+          <Text style={styles.nightsValue}>{deal.durationNights}</Text>
+          <Text style={styles.nightsUnit}>éj</Text>
         </View>
       </View>
 
-      {deal.overBudget ? (
-        <View style={styles.warning}>
-          <TriangleAlert size={16} color={colors.warning} />
-          <Text style={styles.warningText}>Kicsit a kereten felül, de megérheti.</Text>
-        </View>
-      ) : null}
+      {/* Airline, stops, transfer */}
+      <View style={styles.metaRow}>
+        {deal.airlineName ? (
+          <Pill icon={<Plane size={13} color={colors.inkMuted} />} label={deal.airlineName} />
+        ) : null}
+        {deal.stopsCount !== undefined ? (
+          <Pill
+            label={deal.stopsCount > 0 && deal.viaAirport ? `${formatStops(deal.stopsCount)} · ${deal.viaAirport}` : formatStops(deal.stopsCount)}
+            tone={deal.stopsCount === 0 ? 'success' : 'neutral'}
+          />
+        ) : null}
+        {transferHuf > 0 ? (
+          <Pill
+            icon={<Bus size={13} color={colors.inkMuted} />}
+            label={`+${formatNumber(transferHuf)} Ft`}
+            accessibilityLabel={deal.transferNote ?? `Transzfer Budapestről kb. ${formatHuf(transferHuf)}`}
+          />
+        ) : null}
+      </View>
 
+      {/* Price hero */}
       <View style={styles.priceRow}>
-        <Text style={styles.price} accessibilityLabel={`Összesen kb. ${formatHuf(deal.totalEstimatedHuf)}`}>
-          kb. {formatHuf(deal.totalEstimatedHuf)}
+        <Text style={styles.price} accessibilityLabel={`Összesen kb. ${formatHuf(deal.totalEstimatedHuf)} fejenként`}>
+          {formatHuf(deal.totalEstimatedHuf)}
         </Text>
-        <Text style={styles.perNight}>{formatHuf(perNight)} / éj</Text>
+        <BudgetDelta total={deal.totalEstimatedHuf} budgetHuf={budgetHuf} overBudget={deal.overBudget} />
       </View>
 
-      <View style={styles.breakdown}>
-        <CostItem icon={Plane} label="Repjegy" value={deal.flightPriceHuf} />
-        <CostItem icon={BedDouble} label="Szállás" value={deal.stayTotalHuf} />
-        <CostItem icon={Wallet} label="Költőpénz" value={deal.dailySpendTotalHuf} />
+      <CostBreakdown flight={deal.flightPriceHuf} stay={deal.stayTotalHuf} local={deal.dailySpendTotalHuf} />
+
+      <View style={styles.insight}>
+        <Sparkles size={14} color={colors.primary} />
+        <Text style={styles.insightText} numberOfLines={2}>
+          {deal.aiHighlightHu}
+        </Text>
       </View>
 
-      <View style={styles.highlight}>
-        <Sparkles size={16} color={colors.accent} />
-        <Text style={styles.highlightText}>{deal.aiHighlightHu}</Text>
-      </View>
-
-      {deal.transferNote ? (
-        <View style={styles.note}>
-          <Info size={14} color={colors.inkMuted} />
-          <Text style={styles.noteText}>{deal.transferNote}</Text>
-        </View>
-      ) : null}
-
-      {deal.tags.length > 0 ? (
-        <View style={styles.tags}>
-          {deal.tags.map((tag) => (
-            <Text key={tag} style={styles.tag}>
-              {tag}
-            </Text>
-          ))}
-        </View>
-      ) : null}
-
+      {/* Booking */}
       <View style={styles.actions}>
-        <ActionButton label="Repjegy" variant="primary" onPress={() => openExternalUrl(deal.bookingUrl)} external />
-        <ActionButton label="Szállás" variant="secondary" onPress={openStay} external />
+        <ActionButton label="Repjegy" variant="primary" onPress={openFlight} />
+        <ActionButton label="Szállás" variant="secondary" onPress={openStay} />
       </View>
-      <ActionButton label="Napról napra útiterv" variant="ghost" onPress={() => onOpenItinerary(deal)} />
+
+      <View style={styles.footer}>
+        <Pressable
+          onPress={() => onOpenItinerary(deal)}
+          accessibilityRole="button"
+          accessibilityLabel={`Napról napra útiterv, ${formatHuf(ITINERARY_PRICE_HUF)}`}
+          style={({ pressed }) => [styles.itinerary, pressed && styles.pressed]}
+        >
+          <Text style={styles.itineraryLabel}>Útiterv • {formatHuf(ITINERARY_PRICE_HUF)}</Text>
+        </Pressable>
+        <View style={styles.iconActions}>
+          <IconButton
+            label={saved ? 'Eltávolítás a mentettek közül' : 'Mentés'}
+            selected={saved}
+            onPress={() => onToggleSave(deal)}
+          >
+            <Heart size={20} color={saved ? colors.accent : colors.inkMuted} fill={saved ? colors.accent : 'transparent'} />
+          </IconButton>
+          <IconButton label="Megosztás" onPress={share}>
+            <Share2 size={19} color={colors.inkMuted} />
+          </IconButton>
+        </View>
+      </View>
     </View>
   );
 }
 
 export const DealCard = memo(DealCardBase);
 
-function CostItem({ icon: Icon, label, value }: { icon: ComponentType<LucideProps>; label: string; value: number }) {
+function BudgetDelta({ total, budgetHuf, overBudget }: { total: number; budgetHuf?: number; overBudget?: boolean }) {
+  if (!budgetHuf) {
+    return overBudget ? <Text style={[styles.delta, styles.deltaOver]}>Keret felett</Text> : null;
+  }
+  const diff = budgetHuf - total;
+  const within = diff >= 0;
+  const label =
+    diff === 0
+      ? 'Pont a keret'
+      : within
+        ? `-${formatNumber(diff)} Ft kereten belül`
+        : `+${formatNumber(-diff)} Ft keret felett`;
   return (
-    <View style={styles.costItem} accessible accessibilityLabel={`${label}: ${formatHuf(value)}`}>
-      <Icon size={16} color={colors.inkMuted} />
-      <Text style={styles.costLabel}>{label}</Text>
-      <Text style={styles.costValue}>{formatHuf(value)}</Text>
+    <Text style={[styles.delta, within ? styles.deltaWithin : styles.deltaOver]} numberOfLines={1}>
+      {label}
+    </Text>
+  );
+}
+
+const COST_PARTS = [
+  { key: 'flight', label: 'Repjegy', color: colors.costFlight },
+  { key: 'stay', label: 'Szállás', color: colors.costStay },
+  { key: 'local', label: 'Helyi költés', color: colors.costLocal },
+] as const;
+
+function CostBreakdown(values: { flight: number; stay: number; local: number }) {
+  const total = Math.max(1, values.flight + values.stay + values.local);
+  return (
+    <View style={styles.breakdown}>
+      <View style={styles.bar} accessible={false}>
+        {COST_PARTS.map((part) => (
+          <View key={part.key} style={{ flex: values[part.key] / total, backgroundColor: part.color }} />
+        ))}
+      </View>
+      <View style={styles.legend}>
+        {COST_PARTS.map((part) => (
+          <View
+            key={part.key}
+            style={styles.legendItem}
+            accessible
+            accessibilityLabel={`${part.label}: ${formatHuf(values[part.key])}`}
+          >
+            <View style={styles.legendLabelRow}>
+              <View style={[styles.dot, { backgroundColor: part.color }]} />
+              <Text style={styles.legendLabel} numberOfLines={1}>
+                {part.label}
+              </Text>
+            </View>
+            <Text style={styles.legendValue} numberOfLines={1}>
+              {formatHuf(values[part.key])}
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
 
-interface ActionButtonProps {
+function Pill({
+  icon,
+  label,
+  tone = 'neutral',
+  accessibilityLabel,
+}: {
+  icon?: ReactNode;
   label: string;
-  variant: 'primary' | 'secondary' | 'ghost';
-  onPress: () => void;
-  external?: boolean;
+  tone?: 'neutral' | 'success';
+  accessibilityLabel?: string;
+}) {
+  return (
+    <View
+      style={[styles.pill, tone === 'success' && styles.pillSuccess]}
+      accessible
+      accessibilityLabel={accessibilityLabel ?? label}
+    >
+      {icon}
+      <Text style={[styles.pillText, tone === 'success' && styles.pillTextSuccess]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
 }
 
-function ActionButton({ label, variant, onPress, external }: ActionButtonProps) {
+function IconButton({
+  label,
+  selected,
+  onPress,
+  children,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={selected === undefined ? undefined : { selected }}
+      style={({ pressed }) => [styles.iconButton, selected && styles.iconButtonSelected, pressed && styles.iconButtonPressed]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+function ActionButton({ label, variant, onPress }: { label: string; variant: 'primary' | 'secondary'; onPress: () => void }) {
   const textColor = variant === 'primary' ? colors.onPrimary : colors.primary;
   return (
     <Pressable
       onPress={onPress}
-      accessibilityRole={external ? 'link' : 'button'}
-      accessibilityHint={external ? 'Megnyitja a böngészőben' : undefined}
+      accessibilityRole="link"
+      accessibilityHint="Megnyitja a böngészőben"
       style={({ pressed }) => [
         styles.button,
-        variant === 'primary' && styles.buttonPrimary,
-        variant === 'secondary' && styles.buttonSecondary,
-        variant === 'ghost' && styles.buttonGhost,
-        pressed && styles.buttonPressed,
+        variant === 'primary' ? styles.buttonPrimary : styles.buttonSecondary,
+        pressed && styles.pressed,
       ]}
     >
       <Text style={[styles.buttonLabel, { color: textColor }]}>{label}</Text>
-      {external ? <ExternalLink size={16} color={textColor} /> : null}
+      <ArrowUpRight size={17} color={textColor} strokeWidth={2.4} />
     </Pressable>
   );
 }
@@ -149,140 +256,169 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    shadowColor: '#0E1525',
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
-  headerRow: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    justifyContent: 'space-between',
     gap: spacing.md,
   },
   titleBlock: {
     flex: 1,
+    gap: 2,
   },
   city: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
+    letterSpacing: -0.3,
     color: colors.ink,
   },
   country: {
-    marginTop: 2,
-    fontSize: 14,
+    fontSize: 13,
     color: colors.inkMuted,
   },
-  nightsPill: {
+  nightsBadge: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    alignItems: 'baseline',
+    gap: 3,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
     borderRadius: radius.pill,
-    backgroundColor: '#E2EFEE',
+    backgroundColor: colors.primarySoft,
   },
-  nightsText: {
-    fontSize: 13,
-    fontWeight: '700',
+  nightsValue: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  nightsUnit: {
+    fontSize: 12,
+    fontWeight: '600',
     color: colors.primary,
   },
-  warning: {
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs + 2,
+    marginTop: -spacing.xs,
+  },
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radius.sm,
-    backgroundColor: colors.warningSoft,
+    gap: 5,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
   },
-  warningText: {
-    flex: 1,
-    fontSize: 13,
+  pillSuccess: {
+    backgroundColor: colors.successSoft,
+  },
+  pillText: {
+    fontSize: 12,
     fontWeight: '600',
-    color: colors.warning,
+    color: colors.inkMuted,
+  },
+  pillTextSuccess: {
+    color: colors.success,
   },
   priceRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: spacing.sm,
   },
   price: {
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: '800',
-    color: colors.primary,
+    letterSpacing: -0.5,
+    color: colors.ink,
     fontVariant: ['tabular-nums'],
   },
-  perNight: {
-    fontSize: 14,
-    color: colors.inkMuted,
+  delta: {
+    overflow: 'hidden',
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    fontSize: 12,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
+  },
+  deltaWithin: {
+    backgroundColor: colors.successSoft,
+    color: colors.success,
+  },
+  deltaOver: {
+    backgroundColor: colors.warningSoft,
+    color: colors.warning,
   },
   breakdown: {
+    gap: spacing.sm,
+  },
+  bar: {
+    flexDirection: 'row',
+    height: 6,
+    gap: 2,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  legend: {
     flexDirection: 'row',
     gap: spacing.sm,
   },
-  costItem: {
+  legendItem: {
     flex: 1,
-    gap: 2,
-    padding: spacing.sm,
-    borderRadius: radius.sm,
-    backgroundColor: colors.background,
+    gap: 1,
   },
-  costLabel: {
-    fontSize: 12,
+  legendLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  legendLabel: {
+    flexShrink: 1,
+    fontSize: 11,
     color: colors.inkMuted,
   },
-  costValue: {
-    fontSize: 14,
+  legendValue: {
+    fontSize: 13,
     fontWeight: '700',
     color: colors.ink,
     fontVariant: ['tabular-nums'],
   },
-  highlight: {
+  insight: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.sm,
-    alignItems: 'flex-start',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    backgroundColor: colors.background,
   },
-  highlightText: {
-    flex: 1,
-    fontSize: 15,
-    lineHeight: 21,
-    color: colors.ink,
-  },
-  note: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-  },
-  noteText: {
+  insightText: {
     flex: 1,
     fontSize: 13,
     lineHeight: 18,
-    color: colors.inkMuted,
-  },
-  tags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-  },
-  tag: {
-    overflow: 'hidden',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.accentSoft,
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#8A3A17',
+    color: colors.ink,
   },
   actions: {
     flexDirection: 'row',
     gap: spacing.sm,
-    marginTop: spacing.xs,
   },
   button: {
     flex: 1,
-    minHeight: TOUCH_TARGET,
+    minHeight: TOUCH_TARGET + 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -294,18 +430,48 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   buttonSecondary: {
-    borderWidth: 1.5,
-    borderColor: colors.primary,
-  },
-  buttonGhost: {
-    flex: 0,
-    backgroundColor: '#E2EFEE',
-  },
-  buttonPressed: {
-    opacity: 0.8,
+    backgroundColor: colors.primarySoft,
   },
   buttonLabel: {
     fontSize: 15,
     fontWeight: '700',
+  },
+  pressed: {
+    opacity: 0.8,
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginTop: -spacing.xs,
+  },
+  itinerary: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
+    paddingRight: spacing.sm,
+  },
+  itineraryLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  iconActions: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    marginRight: -spacing.sm,
+  },
+  iconButton: {
+    width: TOUCH_TARGET,
+    height: TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.pill,
+  },
+  iconButtonSelected: {
+    backgroundColor: colors.accentSoft,
+  },
+  iconButtonPressed: {
+    backgroundColor: colors.surfaceMuted,
   },
 });

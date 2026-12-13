@@ -35,7 +35,7 @@ export const Chip = memo(ChipBase);
 const styles = StyleSheet.create({
   chip: {
     minHeight: TOUCH_TARGET - 6,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md + 2,
     justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
@@ -50,12 +50,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   label: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: 14,
+    fontWeight: '600',
     color: colors.ink,
   },
   labelSelected: {
     color: colors.onPrimary,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

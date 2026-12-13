@@ -61,7 +61,7 @@ function SheetBody({ initialValue, onClose, onSubmit }: Omit<SearchSheetProps, '
         <View style={styles.handle} />
         <View style={styles.header}>
           <Text style={styles.title} accessibilityRole="header">
-            Keresés módosítása
+            Szűrők
           </Text>
           <Pressable
             onPress={onClose}
@@ -77,7 +77,7 @@ function SheetBody({ initialValue, onClose, onSubmit }: Omit<SearchSheetProps, '
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xl }]}
         >
-          <SearchForm initialValue={initialValue} submitLabel="Mutasd az ajánlatokat" onSubmit={onSubmit} />
+          <SearchForm initialValue={initialValue} submitLabel="Ajánlatok mutatása" onSubmit={onSubmit} />
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

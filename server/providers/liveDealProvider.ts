@@ -1,29 +1,18 @@
 import { z } from 'zod';
-import type {
-  AirportCode,
-  DealSearchInput,
-  DealSearchResult,
-  DurationPreset,
-  TravelDeal,
-} from '../../src/types/deals';
+import type { AirportCode, DealSearchInput, DealSearchResult, TravelDeal } from '../../src/types/deals';
 import {
+  estimateLocalCosts,
   getCityCostEstimate,
   getOriginTransferCostHuf,
   getOriginTransferNote,
   type CityCostEstimate,
 } from '../../src/lib/data/cityCostEstimates';
 import type { DealProvider } from '../../src/lib/providers/dealProvider';
-import { DURATION_NIGHTS, selectDealsForBudget } from '../../src/lib/providers/dealSelection';
+import { resolveTripNights, selectDealsForBudget } from '../../src/lib/providers/dealSelection';
 import { mockDealProvider } from '../../src/lib/providers/mockDealProvider';
+import { buildAffiliateUrl } from '../../src/lib/affiliate/buildAffiliateUrl';
 
 const UPSTREAM_TIMEOUT_MS = 8_000;
-
-/** Nights requested from the flight API for each preset. */
-const TARGET_NIGHTS: Record<DurationPreset, number> = {
-  weekend: 3,
-  short_trip: 4,
-  one_week: 7,
-};
 
 /**
  * Expected upstream payload:
@@ -78,18 +67,9 @@ async function fetchQuotes(
   });
 }
 
-function buildBookingUrl(origin: AirportCode, destination: string): string {
-  const url = new URL('https://www.google.com/travel/flights');
-  url.searchParams.set('q', `Flights from ${origin} to ${destination}`);
-  url.searchParams.set('hl', 'hu');
-  url.searchParams.set('curr', 'HUF');
-  return url.toString();
-}
-
 /** Baseline highlight; the AI enricher may replace it for the top deals. */
-function defaultHighlight(city: CityCostEstimate, nights: number): string {
-  const perDay = Math.round(city.avgDailySpendHuf / 1000);
-  return `${city.cityHu}: ${nights} éjszaka, napi kb. ${perDay} ezer Ft költőpénzzel számolva.`;
+function defaultHighlight(city: CityCostEstimate): string {
+  return city.pitchHu;
 }
 
 function toDeal(
@@ -101,8 +81,7 @@ function toDeal(
   const airportCode = quote.destination.toUpperCase();
   const nights = quote.nights ?? fallbackNights;
   const flightPriceHuf = Math.round(quote.priceHuf);
-  const stayTotalHuf = city.avgStayPerNightHuf * nights;
-  const dailySpendTotalHuf = city.avgDailySpendHuf * nights;
+  const { stayTotalHuf, dailySpendTotalHuf } = estimateLocalCosts(city, nights);
   const transferHuf = getOriginTransferCostHuf(origin);
 
   return {
@@ -118,8 +97,10 @@ function toDeal(
     dailySpendTotalHuf,
     totalEstimatedHuf: flightPriceHuf + stayTotalHuf + dailySpendTotalHuf + transferHuf,
     transferNote: getOriginTransferNote(origin),
-    aiHighlightHu: defaultHighlight(city, nights),
-    bookingUrl: quote.deepLink ?? buildBookingUrl(origin, airportCode),
+    aiHighlightHu: defaultHighlight(city),
+    bookingUrl:
+      quote.deepLink ??
+      buildAffiliateUrl({ kind: 'flight', origin, airportCode, durationNights: nights }),
     tags: [...city.tags],
   };
 }
@@ -132,8 +113,7 @@ export class LiveDealProvider implements DealProvider {
     }
 
     try {
-      const targetNights = TARGET_NIGHTS[input.duration];
-      const { min, max } = DURATION_NIGHTS[input.duration];
+      const { target: targetNights, min, max } = resolveTripNights(input);
       const quotes = await fetchQuotes(config, input.origin, targetNights);
 
       // Keep the cheapest quote per destination + length.

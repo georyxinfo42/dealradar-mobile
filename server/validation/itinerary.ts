@@ -10,7 +10,7 @@ const durationNights = z
   .number({ error: 'Az éjszakák számát számként add meg.' })
   .int()
   .min(1, { error: 'Legalább 1 éjszaka kell.' })
-  .max(14, { error: 'Legfeljebb 14 éjszakás útitervet készítünk.' });
+  .max(30, { error: 'Legfeljebb 30 éjszakás útitervet készítünk.' });
 
 export const checkoutSchema = z.object({ dealId, destinationCity, durationNights });
 

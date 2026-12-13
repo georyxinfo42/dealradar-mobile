@@ -23,7 +23,7 @@ const store: Map<string, CacheEntry> = (globalStore.__dealCache ??= new Map());
 /** Near-identical budgets (same 5000 HUF bucket) share a cache entry. */
 export function dealCacheKey(input: DealSearchInput): string {
   const budgetBucket = Math.round(input.budgetHuf / BUDGET_BUCKET_HUF) * BUDGET_BUCKET_HUF;
-  return [input.origin, input.region, input.duration, budgetBucket].join('|');
+  return [input.origin, input.region, input.duration, input.customNights ?? '', budgetBucket].join('|');
 }
 
 export function getCachedDeals(input: DealSearchInput): CachedDeals | null {

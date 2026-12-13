@@ -14,7 +14,7 @@ interface SortBarProps {
 export function SortBar({ value, onChange }: SortBarProps) {
   return (
     <View style={styles.row} accessibilityLabel="Rendezés">
-      <ArrowUpDown size={18} color={colors.inkMuted} />
+      <ArrowUpDown size={16} color={colors.inkFaint} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         {SORTS.map((sort) => (
           <Chip key={sort} label={SORT_LABELS[sort]} selected={value === sort} onPress={() => onChange(sort)} />

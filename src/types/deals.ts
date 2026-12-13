@@ -2,14 +2,23 @@ export type AirportCode = 'BUD' | 'VIE' | 'BTS';
 
 export type Region = 'europe' | 'asia' | 'middle_east' | 'anywhere';
 
-export type DurationPreset = 'weekend' | 'short_trip' | 'one_week';
+/** Trip length presets; `custom` uses `DealSearchInput.customNights`. */
+export type DurationPreset = 'weekend' | 'short_trip' | 'one_week' | 'two_weeks' | 'custom';
+
+export const CUSTOM_NIGHTS_MIN = 1;
+export const CUSTOM_NIGHTS_MAX = 30;
 
 export interface DealSearchInput {
   budgetHuf: number;
   origin: AirportCode;
   region: Region;
   duration: DurationPreset;
+  /** Exact number of nights (1–30); required when `duration` is `custom`, ignored otherwise. */
+  customNights?: number;
 }
+
+/** Price/comfort tier of a flight option on the same route. */
+export type FareTier = 'budget' | 'standard' | 'comfort';
 
 export interface TravelDeal {
   id: string;
@@ -27,7 +36,14 @@ export interface TravelDeal {
   aiHighlightHu: string;
   bookingUrl: string;
   tags: string[];
-  /** True when the deal is a slightly-over-budget alternative. */
+  /** Operating airline, e.g. "Wizz Air". Missing on deals saved by older app versions. */
+  airlineName?: string;
+  /** 0 = direct, 1 = one connection, … */
+  stopsCount?: number;
+  /** Connection airport IATA code when `stopsCount` > 0. */
+  viaAirport?: string;
+  fareTier?: FareTier;
+  /** True when the deal is a nearest-over-budget alternative. */
   overBudget?: boolean;
 }
 

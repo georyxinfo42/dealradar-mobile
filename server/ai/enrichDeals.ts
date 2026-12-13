@@ -6,10 +6,10 @@ const ANTHROPIC_VERSION = '2023-06-01';
 const MODEL = 'claude-haiku-4-5';
 const TIMEOUT_MS = 6_000;
 export const AI_TOP_N = 6;
-const MAX_HIGHLIGHT_LENGTH = 220;
+const MAX_HIGHLIGHT_LENGTH = 120;
 
 const SYSTEM_PROMPT = `Magyar budget utazóknak írsz rövid ajánlókat.
-Minden úthoz pontosan 1 tömör, gyakorlatias magyar mondatot írj (legfeljebb 160 karakter), amely konkrét előnyt vagy buktatót említ: valódi ár-érték, poggyász- vagy transzferköltség, időzítés/szezon.
+Minden úthoz pontosan 1 tömör, gyakorlatias magyar mondatot írj (legfeljebb 90 karakter), amely konkrét előnyt vagy buktatót említ: valódi ár-érték, poggyász- vagy transzferköltség, időzítés/szezon.
 Ne ismételd el a teljes árat, ne használj emojit, ne túlozz.
 Csak egy JSON tömböt adj vissza, semmi mást: [{"id": "...", "aiHighlightHu": "..."}]`;
 
@@ -39,6 +39,8 @@ function toPromptPayload(deals: TravelDeal[]) {
     osszesenFt: d.totalEstimatedHuf,
     transzfer: d.transferNote ?? null,
     cimkek: d.tags,
+    legitarsasag: d.airlineName ?? null,
+    atszallas: d.stopsCount ?? null,
     keretFelett: d.overBudget ?? false,
   }));
 }
