@@ -34,11 +34,37 @@ export const PRIVACY_POLICY: LegalDocument = {
     },
     {
       heading: 'Külső szolgáltatások',
-      body: 'A „Repjegy” és „Szállás” gombok külső oldalakat (pl. Skyscanner, Booking.com) nyitnak meg a böngésződben, partnerkövető paraméterrel. Ezeken az oldalakon az adott szolgáltató adatkezelési szabályai érvényesek. A vásárlásokat az Apple App Store vagy a Google Play kezeli; bankkártyaadatokhoz nem férünk hozzá.',
+      body: 'A foglalási gombok (repjegy, szállás, programok, eSIM, utasbiztosítás) külső oldalakat nyitnak meg a böngésződben, partnerkövető paraméterrel. Ez a paraméter csak azt jelzi a partnernek, hogy tőlünk érkeztél; személyes adatot nem küldünk vele. Ezeken az oldalakon az adott szolgáltató adatkezelési szabályai érvényesek. A vásárlásokat az Apple App Store vagy a Google Play kezeli; bankkártyaadatokhoz nem férünk hozzá.',
     },
     {
       heading: 'Jogaid és kapcsolat',
       body: `Az adatkezelő: ${LEGAL_OPERATOR}. Kérdés, hozzáférési vagy törlési kérelem esetén írj a ${LEGAL_CONTACT_EMAIL} címre. Panasszal a Nemzeti Adatvédelmi és Információszabadság Hatósághoz (NAIH) is fordulhatsz.`,
+    },
+    { heading: 'Hatály', body: `Utolsó módosítás: ${LEGAL_UPDATED}.` },
+  ],
+};
+
+/** Short line shown next to booking links and in Settings. */
+export const PARTNER_DISCLOSURE_SHORT = 'Partnerlinkek: foglaláskor jutalékot kaphatunk, neked nem kerül többe.';
+
+export const PARTNER_DISCLOSURE: LegalDocument = {
+  title: 'Partnerlinkek',
+  sections: [
+    {
+      heading: 'Hogyan tartjuk fenn az alkalmazást?',
+      body: 'A foglalási gombok egy része partnerlink (affiliate link). Ha ezeken keresztül foglalsz repjegyet, szállást, programot, eSIM-et vagy utasbiztosítást, a partner jutalékot fizethet nekünk.',
+    },
+    {
+      heading: 'Mit jelent ez neked?',
+      body: 'Neked nem kerül többe: az árat és a feltételeket mindig a partner határozza meg, és ugyanazt fizeted, mintha közvetlenül mennél az oldalára.',
+    },
+    {
+      heading: 'Függetlenség',
+      body: 'Az ajánlatok sorrendje a becsült teljes költségen és az ár/érték arányon alapul, nem azon, hogy melyik partner fizet jutalékot.',
+    },
+    {
+      heading: 'Partnerek',
+      body: 'Jelenleg többek között a Travelpayouts hálózat partnerei, valamint repjegy-, szállás-, program-, eSIM- és utasbiztosítás-kereső oldalak. A foglalást mindig a partner bonyolítja le, az ő feltételei szerint.',
     },
     { heading: 'Hatály', body: `Utolsó módosítás: ${LEGAL_UPDATED}.` },
   ],
@@ -49,7 +75,7 @@ export const TERMS_OF_USE: LegalDocument = {
   sections: [
     {
       heading: 'A szolgáltatás',
-      body: 'Az alkalmazás tájékoztató jellegű utazási ötleteket és költségbecsléseket mutat. Nem vagyunk utazási iroda, nem értékesítünk repjegyet vagy szállást, és nem vagyunk fél a külső oldalakon kötött foglalásokban.',
+      body: 'Az alkalmazás tájékoztató jellegű utazási ötleteket és költségbecsléseket mutat. Nem vagyunk utazási iroda, nem értékesítünk repjegyet vagy szállást, és nem vagyunk fél a külső oldalakon kötött foglalásokban. A foglalási gombok partnerlinkek lehetnek, amelyek után jutalékot kaphatunk (részletek: Beállítások → Partnerlinkek).',
     },
     {
       heading: 'Árak és becslések',

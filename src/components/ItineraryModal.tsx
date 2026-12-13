@@ -19,13 +19,14 @@ import {
 import type { TravelDeal } from '../types/deals';
 import type { Itinerary } from '../types/itinerary';
 import { formatHuf } from '../lib/format';
-import { buildDealAffiliateLinks, type DealAffiliateLinks } from '../lib/affiliate/buildAffiliateUrl';
-import { openExternalUrl } from '../lib/openExternalUrl';
+import type { AffiliateKind } from '../lib/affiliate/buildAffiliateUrl';
+import { openAffiliateLink } from '../lib/openExternalUrl';
 import { buildTemplateItinerary } from '../lib/itinerary/templateItinerary';
 import { purchaseService } from '../lib/payments/purchaseService';
 import { fetchItinerary, toItineraryRequest } from '../lib/services/dealService';
 import { buildItineraryShareMessage, shareText } from '../lib/share/shareText';
 import { getUnlockedItinerary } from '../lib/storage/appStorage';
+import { PARTNER_DISCLOSURE_SHORT } from '../content/legal';
 import { useAppData } from '../state/AppDataContext';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 
@@ -226,7 +227,7 @@ function ItineraryBody({ itinerary, deal }: { itinerary: Itinerary; deal: Travel
   );
 }
 
-const BOOKING_LINKS: { key: keyof DealAffiliateLinks; label: string; icon: LucideIcon }[] = [
+const BOOKING_LINKS: { key: AffiliateKind; label: string; icon: LucideIcon }[] = [
   { key: 'flight', label: 'Repjegy', icon: Plane },
   { key: 'stay', label: 'Szállás', icon: BedDouble },
   { key: 'activity', label: 'Programok', icon: Ticket },
@@ -236,7 +237,6 @@ const BOOKING_LINKS: { key: keyof DealAffiliateLinks; label: string; icon: Lucid
 
 /** Affiliate shortcuts for everything the trip needs. */
 function BookingLinks({ deal }: { deal: TravelDeal }) {
-  const links = useMemo(() => buildDealAffiliateLinks(deal), [deal]);
   return (
     <View style={styles.infoBlock}>
       <Text style={styles.infoTitle}>Foglalás</Text>
@@ -244,7 +244,7 @@ function BookingLinks({ deal }: { deal: TravelDeal }) {
         {BOOKING_LINKS.map(({ key, label, icon: Icon }) => (
           <Pressable
             key={key}
-            onPress={() => openExternalUrl(links[key])}
+            onPress={() => openAffiliateLink(deal, key)}
             accessibilityRole="link"
             accessibilityLabel={label}
             accessibilityHint="Megnyitja a böngészőben"
@@ -258,6 +258,7 @@ function BookingLinks({ deal }: { deal: TravelDeal }) {
           </Pressable>
         ))}
       </View>
+      <Text style={styles.disclosure}>{PARTNER_DISCLOSURE_SHORT}</Text>
     </View>
   );
 }
@@ -480,6 +481,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.primarySoft,
+  },
+  disclosure: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.inkFaint,
   },
   linkTilePressed: {
     opacity: 0.8,

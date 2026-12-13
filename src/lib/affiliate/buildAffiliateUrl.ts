@@ -1,12 +1,70 @@
 import type { AirportCode, TravelDeal } from '../../types/deals';
-import {
-  AFFILIATE_MARKER,
-  AFFILIATE_PROGRAM_IDS,
-  AFFILIATE_URL_TEMPLATES,
-  type AffiliateKind,
-} from '../../config/affiliate';
 
-export type { AffiliateKind };
+/* ============================================================================
+ * AFFILIATE CONFIGURATION — the only place partner ids and URLs are wired up.
+ * ----------------------------------------------------------------------------
+ * Set the values in `.env` (copy `.env.example`), or as EAS environment
+ * variables for store builds. No UI code needs to change.
+ *
+ * 1. AFFILIATE_MARKER   Your partner id/marker, appended to every outbound link.
+ * 2. PROGRAM_IDS        Travelpayouts program ids ("p" in the link generator).
+ *                       When set for a kind, links go through the tp.media
+ *                       redirect, which is what credits the commission.
+ * 3. URL_TEMPLATES      Optional full partner deep-link templates that replace
+ *                       the built-in search URL for a kind (see placeholders).
+ *
+ * With nothing set, buttons open plain public search pages (no tracking).
+ *
+ * Expo only inlines literal `process.env.EXPO_PUBLIC_*` reads, so every variable
+ * is spelled out. These are public ids that ship inside the app — never secrets.
+ * ========================================================================== */
+
+export type AffiliateKind = 'flight' | 'stay' | 'activity' | 'insurance' | 'esim';
+
+const env = (value: string | undefined): string | undefined => value?.trim() || undefined;
+
+/** 1. Partner marker. EXPO_PUBLIC_TRAVELPAYOUTS_MARKER is read as a legacy fallback. */
+export const AFFILIATE_MARKER: string | undefined =
+  env(process.env.EXPO_PUBLIC_AFFILIATE_MARKER) ?? env(process.env.EXPO_PUBLIC_TRAVELPAYOUTS_MARKER);
+
+/** 2. Travelpayouts program ids per kind. */
+export const AFFILIATE_PROGRAM_IDS: Readonly<Record<AffiliateKind, string | undefined>> = {
+  flight: env(process.env.EXPO_PUBLIC_TRAVELPAYOUTS_FLIGHT_PROGRAM_ID),
+  stay: env(process.env.EXPO_PUBLIC_TRAVELPAYOUTS_STAY_PROGRAM_ID),
+  activity: env(process.env.EXPO_PUBLIC_TRAVELPAYOUTS_ACTIVITY_PROGRAM_ID),
+  insurance: env(process.env.EXPO_PUBLIC_TRAVELPAYOUTS_INSURANCE_PROGRAM_ID),
+  esim: env(process.env.EXPO_PUBLIC_TRAVELPAYOUTS_ESIM_PROGRAM_ID),
+};
+
+/**
+ * 3. Partner URL templates per kind. Placeholders, URL-encoded on fill:
+ *    {origin} {destination} {city} {country} {depart} {return}
+ *    {checkin} {checkout} {nights} {marker}
+ * A template containing {marker} carries its own tracking and is used as-is;
+ * otherwise tracking is added like for the built-in URLs.
+ */
+export const AFFILIATE_URL_TEMPLATES: Readonly<Record<AffiliateKind, string | undefined>> = {
+  flight: env(process.env.EXPO_PUBLIC_AFFILIATE_FLIGHT_URL),
+  stay: env(process.env.EXPO_PUBLIC_AFFILIATE_STAY_URL),
+  activity: env(process.env.EXPO_PUBLIC_AFFILIATE_ACTIVITY_URL),
+  insurance: env(process.env.EXPO_PUBLIC_AFFILIATE_INSURANCE_URL),
+  esim: env(process.env.EXPO_PUBLIC_AFFILIATE_ESIM_URL),
+};
+
+/** Built-in fallback partners, used when no template is configured for a kind. */
+export const FALLBACK_PARTNERS: Readonly<Record<AffiliateKind, string>> = {
+  flight: 'https://www.skyscanner.hu',
+  stay: 'https://www.booking.com',
+  activity: 'https://www.getyourguide.com',
+  insurance: 'https://safetywing.com',
+  esim: 'https://www.airalo.com',
+};
+
+export const isAffiliateConfigured = AFFILIATE_MARKER !== undefined;
+
+/* ============================================================================
+ * Link building — no configuration below this line.
+ * ========================================================================== */
 
 export type AffiliateTarget =
   | {
@@ -16,6 +74,8 @@ export type AffiliateTarget =
       airportCode: string;
       durationNights: number;
       departDate?: Date;
+      /** Upstream deep link (live data); used as the base URL when it is a safe https URL. */
+      deepLink?: string;
     }
   | {
       kind: 'stay';
@@ -43,6 +103,22 @@ export type AffiliateTarget =
 export interface AffiliateOptions {
   /** Overrides the configured marker (mainly for tests). */
   marker?: string;
+}
+
+const MAX_URL_LENGTH = 4096;
+
+/**
+ * True for absolute https URLs with a real host and no embedded credentials.
+ * Every outbound link is checked with this before it reaches Linking.openURL.
+ */
+export function isSafeExternalUrl(value: string | undefined | null): value is string {
+  if (!value || value.length > MAX_URL_LENGTH) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname.includes('.') && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }
 
 const DEFAULT_LEAD_DAYS = 14;
@@ -122,10 +198,19 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
     case 'flight': {
       const depart = target.departDate ?? defaultDepartureDate();
       const back = addDays(depart, Math.max(1, target.durationNights));
+      const values: TemplateValues = {
+        origin: target.origin,
+        destination: target.airportCode.trim().toUpperCase(),
+        depart: isoDate(depart),
+        return: isoDate(back),
+        nights: String(target.durationNights),
+      };
+      if (isSafeExternalUrl(target.deepLink)) return { values, fallback: new URL(target.deepLink) };
+
       const origin = target.origin.toLowerCase();
       const dest = target.airportCode.trim().toLowerCase();
       const url = new URL(
-        `https://www.skyscanner.hu/transport/flights/${origin}/${dest}/${skyscannerDate(depart)}/${skyscannerDate(back)}/`,
+        `${FALLBACK_PARTNERS.flight}/transport/flights/${origin}/${dest}/${skyscannerDate(depart)}/${skyscannerDate(back)}/`,
       );
       url.searchParams.set('adultsv2', '1');
       url.searchParams.set('cabinclass', 'economy');
@@ -133,16 +218,7 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
       url.searchParams.set('currency', 'HUF');
       url.searchParams.set('locale', 'hu-HU');
       url.searchParams.set('market', 'HU');
-      return {
-        values: {
-          origin: target.origin,
-          destination: target.airportCode.trim().toUpperCase(),
-          depart: isoDate(depart),
-          return: isoDate(back),
-          nights: String(target.durationNights),
-        },
-        fallback: url,
-      };
+      return { values, fallback: url };
     }
     case 'stay': {
       const checkIn = target.checkIn ?? defaultDepartureDate();
@@ -150,7 +226,7 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
       const query = target.destinationCountry
         ? `${target.destinationCity}, ${target.destinationCountry}`
         : target.destinationCity;
-      const url = new URL('https://www.booking.com/searchresults.hu.html');
+      const url = new URL(`${FALLBACK_PARTNERS.stay}/searchresults.hu.html`);
       url.searchParams.set('ss', query);
       url.searchParams.set('checkin', isoDate(checkIn));
       url.searchParams.set('checkout', isoDate(checkOut));
@@ -171,7 +247,7 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
       };
     }
     case 'activity': {
-      const url = new URL('https://www.getyourguide.com/s/');
+      const url = new URL(`${FALLBACK_PARTNERS.activity}/s/`);
       url.searchParams.set('q', target.destinationCity);
       url.searchParams.set('currency', 'HUF');
       return { values: { city: target.destinationCity, country: target.destinationCountry }, fallback: url };
@@ -186,14 +262,14 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
           return: isoDate(end),
           nights: String(target.durationNights),
         },
-        fallback: new URL('https://safetywing.com/nomad-insurance'),
+        fallback: new URL(`${FALLBACK_PARTNERS.insurance}/nomad-insurance`),
       };
     }
     case 'esim': {
       const slug = ESIM_COUNTRY_SLUGS[target.destinationCountry];
       return {
         values: { country: target.destinationCountry },
-        fallback: new URL(slug ? `https://www.airalo.com/${slug}-esim` : 'https://www.airalo.com/'),
+        fallback: new URL(slug ? `${FALLBACK_PARTNERS.esim}/${slug}-esim` : FALLBACK_PARTNERS.esim),
       };
     }
   }
@@ -204,12 +280,8 @@ function fillTemplate(template: string, values: TemplateValues, marker: string |
     const value = key === 'marker' ? marker : values[key as keyof TemplateValues];
     return encodeURIComponent(value ?? '');
   });
-  try {
-    return new URL(filled);
-  } catch {
-    // A malformed template must never break booking; fall back to the built-in URL.
-    return null;
-  }
+  // A malformed or non-https template must never break booking; fall back to the built-in URL.
+  return isSafeExternalUrl(filled) ? new URL(filled) : null;
 }
 
 function withTracking(url: URL, kind: AffiliateKind, marker: string): string {
@@ -231,7 +303,8 @@ function withTracking(url: URL, kind: AffiliateKind, marker: string): string {
 /**
  * Central outbound link builder for flights, stays, activities, insurance and eSIM.
  * Uses a configured URL template when present, otherwise a pre-filled public search
- * URL; adds partner tracking whenever a marker is configured.
+ * URL (or the upstream flight deep link); adds partner tracking whenever a marker
+ * is configured. Always returns a URL that passes `isSafeExternalUrl`.
  */
 export function buildAffiliateUrl(target: AffiliateTarget, options: AffiliateOptions = {}): string {
   const marker = options.marker?.trim() || AFFILIATE_MARKER;
@@ -242,51 +315,69 @@ export function buildAffiliateUrl(target: AffiliateTarget, options: AffiliateOpt
   if (templated && template?.includes('{marker}')) return templated.toString();
 
   const url = templated ?? fallback;
-  return marker ? withTracking(url, target.kind, marker) : url.toString();
+  // Upstream deep links that already carry a marker are left untouched.
+  const alreadyTracked = url.searchParams.has('marker');
+  return marker && !alreadyTracked ? withTracking(url, target.kind, marker) : url.toString();
 }
 
-export interface DealAffiliateLinks {
-  flight: string;
-  stay: string;
-  activity: string;
-  insurance: string;
-  esim: string;
+export type DealAffiliateLinks = Record<AffiliateKind, string>;
+
+/** Upstream deep links only; generic search links (mock data, older saved deals) are rebuilt. */
+function upstreamDeepLink(deal: TravelDeal): string | undefined {
+  const isGenericSearch = /google\.com\/travel|skyscanner\.|tp\.media/i.test(deal.bookingUrl);
+  return isGenericSearch ? undefined : deal.bookingUrl;
+}
+
+/** The monetized outbound link of one kind for a deal. */
+export function buildDealAffiliateUrl(deal: TravelDeal, kind: AffiliateKind, options?: AffiliateOptions): string {
+  switch (kind) {
+    case 'flight':
+      return buildAffiliateUrl(
+        {
+          kind,
+          origin: deal.origin,
+          airportCode: deal.airportCode,
+          durationNights: deal.durationNights,
+          deepLink: upstreamDeepLink(deal),
+        },
+        options,
+      );
+    case 'stay':
+      return buildAffiliateUrl(
+        {
+          kind,
+          destinationCity: deal.destinationCity,
+          destinationCountry: deal.destinationCountry,
+          durationNights: deal.durationNights,
+        },
+        options,
+      );
+    case 'activity':
+      return buildAffiliateUrl(
+        { kind, destinationCity: deal.destinationCity, destinationCountry: deal.destinationCountry },
+        options,
+      );
+    case 'insurance':
+      return buildAffiliateUrl(
+        { kind, destinationCountry: deal.destinationCountry, durationNights: deal.durationNights },
+        options,
+      );
+    case 'esim':
+      return buildAffiliateUrl({ kind, destinationCountry: deal.destinationCountry }, options);
+  }
 }
 
 /** Every monetized outbound link for one deal. */
 export function buildDealAffiliateLinks(deal: TravelDeal, options?: AffiliateOptions): DealAffiliateLinks {
   return {
-    flight: dealFlightUrl(deal, options),
-    stay: buildAffiliateUrl(
-      {
-        kind: 'stay',
-        destinationCity: deal.destinationCity,
-        destinationCountry: deal.destinationCountry,
-        durationNights: deal.durationNights,
-      },
-      options,
-    ),
-    activity: buildAffiliateUrl(
-      { kind: 'activity', destinationCity: deal.destinationCity, destinationCountry: deal.destinationCountry },
-      options,
-    ),
-    insurance: buildAffiliateUrl(
-      { kind: 'insurance', destinationCountry: deal.destinationCountry, durationNights: deal.durationNights },
-      options,
-    ),
-    esim: buildAffiliateUrl({ kind: 'esim', destinationCountry: deal.destinationCountry }, options),
+    flight: buildDealAffiliateUrl(deal, 'flight', options),
+    stay: buildDealAffiliateUrl(deal, 'stay', options),
+    activity: buildDealAffiliateUrl(deal, 'activity', options),
+    insurance: buildDealAffiliateUrl(deal, 'insurance', options),
+    esim: buildDealAffiliateUrl(deal, 'esim', options),
   };
 }
 
-/**
- * Flight link for a deal: an upstream deep link (live data) is kept as-is; generic
- * search links (mock data, older saved deals) are rebuilt so they carry tracking.
- */
-export function dealFlightUrl(deal: TravelDeal, options?: AffiliateOptions): string {
-  const isGenericSearch = /google\.com\/travel|skyscanner\./i.test(deal.bookingUrl);
-  if (deal.bookingUrl && !isGenericSearch) return deal.bookingUrl;
-  return buildAffiliateUrl(
-    { kind: 'flight', origin: deal.origin, airportCode: deal.airportCode, durationNights: deal.durationNights },
-    options,
-  );
-}
+/** Flight link for a deal (kept for share text and other non-UI callers). */
+export const dealFlightUrl = (deal: TravelDeal, options?: AffiliateOptions): string =>
+  buildDealAffiliateUrl(deal, 'flight', options);

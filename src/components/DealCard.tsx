@@ -4,9 +4,8 @@ import { ArrowUpRight, Bus, Heart, Plane, Share2, Sparkles } from 'lucide-react-
 import type { TravelDeal } from '../types/deals';
 import { ITINERARY_PRICE_HUF } from '../types/itinerary';
 import { formatHuf, formatNumber, formatStops } from '../lib/format';
-import { buildAffiliateUrl, dealFlightUrl } from '../lib/affiliate/buildAffiliateUrl';
 import { getOriginTransferCostHuf } from '../lib/data/cityCostEstimates';
-import { openExternalUrl } from '../lib/openExternalUrl';
+import { openAffiliateLink } from '../lib/openExternalUrl';
 import { buildDealShareMessage, shareText } from '../lib/share/shareText';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 
@@ -22,16 +21,8 @@ interface DealCardProps {
 function DealCardBase({ deal, onOpenItinerary, saved, onToggleSave, budgetHuf }: DealCardProps) {
   const transferHuf = getOriginTransferCostHuf(deal.origin);
 
-  const openFlight = () => openExternalUrl(dealFlightUrl(deal));
-  const openStay = () =>
-    openExternalUrl(
-      buildAffiliateUrl({
-        kind: 'stay',
-        destinationCity: deal.destinationCity,
-        destinationCountry: deal.destinationCountry,
-        durationNights: deal.durationNights,
-      }),
-    );
+  const openFlight = () => openAffiliateLink(deal, 'flight');
+  const openStay = () => openAffiliateLink(deal, 'stay');
   const share = () =>
     shareText(buildDealShareMessage(deal, budgetHuf), `${deal.destinationCity} – ${deal.durationNights} éjszaka`);
 

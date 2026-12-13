@@ -1,10 +1,16 @@
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronRight, FileText, RotateCcw, ShieldCheck, Trash2, type LucideProps } from 'lucide-react-native';
+import { ChevronRight, FileText, Handshake, RotateCcw, ShieldCheck, Trash2, type LucideProps } from 'lucide-react-native';
 import type { AirportCode } from '../types/deals';
 import { isApiConfigured } from '../config/api';
-import { PRIVACY_POLICY, TERMS_OF_USE, type LegalDocument } from '../content/legal';
+import {
+  PARTNER_DISCLOSURE,
+  PARTNER_DISCLOSURE_SHORT,
+  PRIVACY_POLICY,
+  TERMS_OF_USE,
+  type LegalDocument,
+} from '../content/legal';
 import { ORIGIN_LABELS } from '../lib/format';
 import { purchaseService } from '../lib/payments/purchaseService';
 import { clearSearchCache } from '../lib/storage/appStorage';
@@ -114,6 +120,8 @@ export function SettingsScreen() {
         <Section title="Jogi információk">
           <Row icon={ShieldCheck} label={PRIVACY_POLICY.title} onPress={() => setLegalDoc(PRIVACY_POLICY)} chevron />
           <Row icon={FileText} label={TERMS_OF_USE.title} onPress={() => setLegalDoc(TERMS_OF_USE)} chevron />
+          <Row icon={Handshake} label={PARTNER_DISCLOSURE.title} onPress={() => setLegalDoc(PARTNER_DISCLOSURE)} chevron />
+          <Text style={styles.disclosure}>{PARTNER_DISCLOSURE_SHORT}</Text>
         </Section>
       </ScrollView>
 
@@ -224,6 +232,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+  },
+  disclosure: {
+    paddingHorizontal: spacing.xs,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.inkFaint,
   },
   rowPressed: {
     backgroundColor: colors.surfaceMuted,
