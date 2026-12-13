@@ -2,6 +2,7 @@ import { API_BASE_URL } from '../../config/api';
 import type { DealSearchInput, TravelDeal } from '../../types/deals';
 import type { Itinerary, ItineraryRequest } from '../../types/itinerary';
 import { buildTemplateItinerary } from '../itinerary/templateItinerary';
+import { refineDealsForSearch } from '../providers/dealSelection';
 import { mockDealProvider } from '../providers/mockDealProvider';
 import { getCachedSearch, setCachedSearch } from '../storage/appStorage';
 import { dealSearchResponseSchema, itinerarySchema } from '../validation/schemas';
@@ -28,14 +29,15 @@ export async function fetchDeals(input: DealSearchInput): Promise<DealFetchResul
   if (!API_BASE_URL) return mockResult(input);
 
   const cached = await getCachedSearch(input);
-  if (cached) return { deals: cached.deals, isLive: true, isCached: true };
+  if (cached) return { deals: refineDealsForSearch(cached.deals, input), isLive: true, isCached: true };
 
   try {
     const body = dealSearchResponseSchema.parse(await postJson(`${API_BASE_URL}/api/deals`, input));
     // The server may itself be serving fallback data; don't cache that as live.
-    if (body.isFallback) return { deals: body.deals, isLive: false, isCached: false };
+    if (body.isFallback) return { deals: refineDealsForSearch(body.deals, input), isLive: false, isCached: false };
+    // The cache keeps the raw response; group pricing and the country filter are re-applied on every read.
     await setCachedSearch(input, body.deals);
-    return { deals: body.deals, isLive: true, isCached: false };
+    return { deals: refineDealsForSearch(body.deals, input), isLive: true, isCached: false };
   } catch {
     return mockResult(input);
   }
@@ -56,6 +58,7 @@ export function toItineraryRequest(deal: TravelDeal): Omit<ItineraryRequest, 'se
     dailySpendTotalHuf: deal.dailySpendTotalHuf,
     transferNote: deal.transferNote,
     tags: deal.tags.slice(0, 10),
+    ...(deal.travelers && deal.travelers > 1 ? { travelers: deal.travelers } : {}),
   };
 }
 

@@ -11,10 +11,13 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PlaneTakeoff, SlidersHorizontal } from 'lucide-react-native';
+import { MapPinned, PlaneTakeoff, SlidersHorizontal, X } from 'lucide-react-native';
 import type { DealSearchInput, TravelDeal } from '../types/deals';
 import { fetchDeals, type DealFetchResult } from '../lib/services/dealService';
-import { REGION_LABELS, formatHuf, formatTripLength } from '../lib/format';
+import { formatDestinationFilter, formatHuf, formatTripLength } from '../lib/format';
+import { countryFlag } from '../lib/data/destinationGeo';
+import { DEFAULT_TRAVELERS, formatTravelers, resolveTravelers } from '../lib/travelers';
+import { normalizeCountries } from '../lib/validation/dealSearch';
 import { DEFAULT_SORT, sortDeals, type DealSort } from '../lib/sortDeals';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 import { useAppData } from '../state/AppDataContext';
@@ -23,6 +26,7 @@ import { SearchSheet } from '../components/SearchSheet';
 import { DealCard } from '../components/DealCard';
 import { SortBar } from '../components/SortBar';
 import { DataSourceBadge } from '../components/DataSourceBadge';
+import { CountryPickerModal } from '../components/CountryPickerModal';
 
 type Source = Pick<DealFetchResult, 'isLive' | 'isCached'>;
 
@@ -38,13 +42,14 @@ export interface SearchScreenHandle {
 }
 
 export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScreenProps) {
-  const { hydrated, preferences, savedIds, toggleSaved, setLastBudget } = useAppData();
+  const { hydrated, preferences, savedIds, toggleSaved, rememberSearch } = useAppData();
   const [search, setSearch] = useState<DealSearchInput | null>(null);
   const [deals, setDeals] = useState<TravelDeal[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<DealSort>(DEFAULT_SORT);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [source, setSource] = useState<Source | null>(null);
   const requestId = useRef(0);
 
@@ -52,9 +57,10 @@ export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScree
     const id = ++requestId.current;
     setSearch(input);
     setSheetOpen(false);
+    setPickerOpen(false);
     setLoading(true);
     setError(null);
-    setLastBudget(input.budgetHuf);
+    rememberSearch(input.budgetHuf, resolveTravelers(input));
     try {
       const result = await fetchDeals(input);
       if (id === requestId.current) {
@@ -70,7 +76,7 @@ export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScree
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [setLastBudget]);
+  }, [rememberSearch]);
 
   useImperativeHandle(
     ref,
@@ -98,8 +104,24 @@ export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScree
       ...DEFAULT_SEARCH,
       origin: preferences.defaultOrigin,
       budgetHuf: preferences.lastBudgetHuf ?? DEFAULT_SEARCH.budgetHuf,
+      travelers: preferences.lastTravelers ?? DEFAULT_TRAVELERS,
     }),
-    [preferences.defaultOrigin, preferences.lastBudgetHuf],
+    [preferences.defaultOrigin, preferences.lastBudgetHuf, preferences.lastTravelers],
+  );
+
+  /** Re-runs the current search with a new country selection (empty = back to the region filter). */
+  const searchCountries = useCallback(
+    (picked: readonly string[]) => {
+      if (!search) return;
+      const countries = normalizeCountries(picked);
+      // Nothing picked and nothing was: no need to search again.
+      if (!countries && !search.countries?.length) {
+        setPickerOpen(false);
+        return;
+      }
+      runSearch(countries ? { ...search, region: 'anywhere', countries } : { ...search, countries: undefined });
+    },
+    [runSearch, search],
   );
 
   if (!search) {
@@ -125,7 +147,7 @@ export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScree
               <Text style={styles.heroTitle} accessibilityRole="header">
                 Hova jutsz el a keretedből?
               </Text>
-              <Text style={styles.heroText}>Repjegy + szállás + költés, 1 főre.</Text>
+              <Text style={styles.heroText}>Repjegy + szállás + költés, fejenként számolva.</Text>
             </View>
             {/* Re-mount when the default airport changes in Settings. */}
             <SearchForm key={preferences.defaultOrigin} initialValue={initialSearch} onSubmit={runSearch} />
@@ -146,15 +168,23 @@ export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScree
         <View style={styles.summaryText}>
           <Text style={styles.summaryTitle} numberOfLines={1}>
             {formatHuf(search.budgetHuf)}
+            <Text style={styles.summaryUnit}> / fő</Text>
           </Text>
           <Text style={styles.summarySub} numberOfLines={1}>
-            {search.origin} · {REGION_LABELS[search.region]} · {formatTripLength(search)}
+            {search.origin} · {formatDestinationFilter(search)} · {formatTripLength(search)} ·{' '}
+            {formatTravelers(resolveTravelers(search))}
           </Text>
         </View>
         <View style={styles.editBadge}>
           <SlidersHorizontal size={20} color={colors.primary} />
         </View>
       </Pressable>
+
+      <CountryBar
+        countries={search.countries ?? []}
+        onOpenMap={() => setPickerOpen(true)}
+        onChange={searchCountries}
+      />
 
       {!loading && sortedDeals.length > 0 ? (
         <>
@@ -229,7 +259,67 @@ export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScree
         onClose={() => setSheetOpen(false)}
         onSubmit={runSearch}
       />
+      <CountryPickerModal
+        visible={pickerOpen}
+        initialSelection={search.countries}
+        origin={search.origin}
+        onClose={() => setPickerOpen(false)}
+        onApply={searchCountries}
+      />
     </SafeAreaView>
+  );
+}
+
+/** Active country filter at a glance: remove one, clear all, or reopen the map. */
+function CountryBar({
+  countries,
+  onOpenMap,
+  onChange,
+}: {
+  countries: readonly string[];
+  onOpenMap: () => void;
+  onChange: (countries: string[]) => void;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.countryBar}
+      keyboardShouldPersistTaps="handled"
+    >
+      <Pressable
+        onPress={onOpenMap}
+        accessibilityRole="button"
+        accessibilityLabel={countries.length > 0 ? 'Országok módosítása a térképen' : 'Ország választása térképen'}
+        style={({ pressed }) => [styles.mapPill, pressed && styles.summaryPressed]}
+      >
+        <MapPinned size={16} color={colors.onPrimary} />
+        <Text style={styles.mapPillLabel}>{countries.length > 0 ? 'Térkép' : 'Ország választása térképen'}</Text>
+      </Pressable>
+      {countries.map((name) => (
+        <Pressable
+          key={name}
+          onPress={() => onChange(countries.filter((c) => c !== name))}
+          accessibilityRole="button"
+          accessibilityLabel={`${name} eltávolítása a szűrőből`}
+          style={({ pressed }) => [styles.countryPill, pressed && styles.summaryPressed]}
+        >
+          <Text style={styles.countryPillLabel} numberOfLines={1}>
+            {countryFlag(name)} {name}
+          </Text>
+          <X size={14} color={colors.primary} strokeWidth={2.6} />
+        </Pressable>
+      ))}
+      {countries.length > 1 ? (
+        <Pressable
+          onPress={() => onChange([])}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.clearPill, pressed && styles.summaryPressed]}
+        >
+          <Text style={styles.clearPillLabel}>Mind törlése</Text>
+        </Pressable>
+      ) : null}
+    </ScrollView>
   );
 }
 
@@ -316,6 +406,54 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
     color: colors.ink,
+  },
+  summaryUnit: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.inkMuted,
+  },
+  countryBar: {
+    gap: spacing.sm,
+    alignItems: 'center',
+  },
+  mapPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.ink,
+  },
+  mapPillLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.onPrimary,
+  },
+  countryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+    minHeight: 36,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.sm + 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primarySoft,
+  },
+  countryPillLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  clearPill: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+  },
+  clearPillLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.inkMuted,
   },
   summarySub: {
     fontSize: 14,

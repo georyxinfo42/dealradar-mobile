@@ -23,6 +23,7 @@ export const itineraryRequestSchema = z.object({
   dailySpendTotalHuf: z.number().nonnegative().max(10_000_000).optional(),
   transferNote: z.string().trim().max(300).optional(),
   tags: z.array(z.string().trim().max(40)).max(10).optional(),
+  travelers: z.number().int().min(1).max(9).optional(),
   sessionId: z.string().trim().max(255).optional(),
 });
 

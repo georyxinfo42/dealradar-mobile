@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { TravelDeal } from '../../types/deals';
+import { TRAVELERS_MAX, TRAVELERS_MIN, type TravelDeal } from '../../types/deals';
 import type { Itinerary } from '../../types/itinerary';
 
 /**
@@ -31,6 +31,7 @@ export const travelDealSchema = z.object({
   fareTier: z.enum(['budget', 'standard', 'comfort']).optional(),
   typicalFlightPriceHuf: z.number().nonnegative().optional(),
   overBudget: z.boolean().optional(),
+  travelers: z.number().int().min(TRAVELERS_MIN).max(TRAVELERS_MAX).optional(),
 }) satisfies z.ZodType<TravelDeal>;
 
 export const dealSearchResponseSchema = z.object({

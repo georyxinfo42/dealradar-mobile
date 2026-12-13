@@ -111,6 +111,7 @@ export async function saveUnlockedItinerary(
 const preferencesSchema = z.object({
   defaultOrigin: airportCodeSchema,
   lastBudgetHuf: z.number().int().positive().optional(),
+  lastTravelers: z.number().int().min(1).max(9).optional(),
   // Defaults keep preferences stored by older app versions valid.
   travelStyle: travelStyleSchema.default('balanced'),
   hasCompletedOnboarding: z.boolean().default(false),

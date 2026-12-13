@@ -3,6 +3,7 @@ import type { DealProvider } from './dealProvider';
 import { estimateLocalCosts, getCityCostEstimate, getOriginTransferNote } from '../data/cityCostEstimates';
 import { FLIGHT_ROUTES, ORIGIN_FARE_FACTOR, type FlightOption, type FlightRoute } from '../data/flightRoutes';
 import { buildAffiliateUrl } from '../affiliate/buildAffiliateUrl';
+import { applyTravelerPricing, resolveTravelers } from '../travelers';
 import { resolveTripNights, selectDealsForBudget } from './dealSelection';
 
 /** For "Bárhova", keep the feed varied: at most this many carriers per destination. */
@@ -93,23 +94,35 @@ function medianFlightPrice(deals: readonly TravelDeal[]): number | undefined {
   return prices.length % 2 === 1 ? prices[mid] : roundTo1000((prices[mid - 1] + prices[mid]) / 2);
 }
 
-/** All estimated deals for a search before budget selection. */
+/** True when the destination passes the search's country filter, or its region filter when no country is picked. */
+export function matchesDestination(
+  input: Pick<DealSearchInput, 'region' | 'countries'>,
+  destination: { region: string; countryHu: string },
+): boolean {
+  if (input.countries && input.countries.length > 0) return input.countries.includes(destination.countryHu);
+  return input.region === 'anywhere' || destination.region === input.region;
+}
+
+/** All estimated deals for a search before budget selection, priced per person for the group. */
 export function generateMockCandidates(input: DealSearchInput): TravelDeal[] {
   const nights = resolveTripNights(input).target;
+  const travelers = resolveTravelers(input);
+  // A broad search shows a varied feed; a narrowed one (region or countries) shows every carrier.
+  const broad = input.region === 'anywhere' && !input.countries?.length;
   const candidates: TravelDeal[] = [];
 
   for (const route of FLIGHT_ROUTES) {
     const city = getCityCostEstimate(route.dest);
-    if (!city || (input.region !== 'anywhere' && city.region !== input.region)) continue;
+    if (!city || !matchesDestination(input, city)) continue;
 
     const routeDeals = route.options
       .filter((option) => option.origins.includes(input.origin))
       .map((option) => buildDeal(route, option, input.origin, nights))
       .filter((deal): deal is TravelDeal => deal !== null);
     const typicalFlightPriceHuf = medianFlightPrice(routeDeals);
-    const deals = routeDeals.map((deal) => ({ ...deal, typicalFlightPriceHuf }));
+    const deals = routeDeals.map((deal) => applyTravelerPricing({ ...deal, typicalFlightPriceHuf }, travelers));
 
-    candidates.push(...(input.region === 'anywhere' ? pickVaried(deals, MAX_OPTIONS_PER_DEST_ANYWHERE) : deals));
+    candidates.push(...(broad ? pickVaried(deals, MAX_OPTIONS_PER_DEST_ANYWHERE) : deals));
   }
   return candidates;
 }

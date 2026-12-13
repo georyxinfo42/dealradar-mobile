@@ -45,3 +45,10 @@ export function formatTripLength(input: Pick<DealSearchInput, 'duration' | 'cust
 export function formatStops(stopsCount: number): string {
   return stopsCount === 0 ? 'Közvetlen' : `${stopsCount} átszállás`;
 }
+
+/** What a search targets: the picked countries ("Olaszország", "Olaszország +2") or the region. */
+export function formatDestinationFilter(input: Pick<DealSearchInput, 'region' | 'countries'>): string {
+  const countries = input.countries ?? [];
+  if (countries.length === 0) return REGION_LABELS[input.region];
+  return countries.length === 1 ? countries[0] : `${countries[0]} +${countries.length - 1}`;
+}

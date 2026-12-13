@@ -5,6 +5,7 @@ import {
   type DurationPreset,
   type TravelDeal,
 } from '../../types/deals';
+import { applyTravelerPricing, resolveTravelers } from '../travelers';
 
 export interface TripNights {
   /** Nights to price the trip for. */
@@ -68,4 +69,22 @@ export function selectDealsForBudget(candidates: TravelDeal[], budgetHuf: number
     .map((deal) => ({ ...deal, overBudget: true }));
 
   return [...exact, ...alternatives];
+}
+
+/**
+ * Brings a live response (fresh or cached) in line with the search: the backend
+ * prices one person for the whole region, so the country filter and group
+ * pricing happen here, and the budget flag is re-checked because shared rooms
+ * lower the per-person price. Idempotent.
+ */
+export function refineDealsForSearch(deals: readonly TravelDeal[], input: DealSearchInput): TravelDeal[] {
+  const travelers = resolveTravelers(input);
+  const countries = input.countries?.length ? new Set(input.countries) : null;
+  return deals
+    .filter((deal) => !countries || countries.has(deal.destinationCountry))
+    .map((deal) => {
+      const priced = applyTravelerPricing(deal, travelers);
+      const overBudget = priced.totalEstimatedHuf > input.budgetHuf;
+      return !!priced.overBudget === overBudget ? priced : { ...priced, overBudget: overBudget || undefined };
+    });
 }

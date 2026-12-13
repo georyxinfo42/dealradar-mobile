@@ -6,6 +6,7 @@ import { Heart, Search, Settings } from 'lucide-react-native';
 import type { TravelDeal } from './src/types/deals';
 import { colors } from './src/lib/theme';
 import { buildOnboardingSearch } from './src/lib/onboarding';
+import { DEFAULT_TRAVELERS } from './src/lib/travelers';
 import { initPurchases } from './src/lib/payments/purchaseService';
 import { AppDataProvider, useAppData } from './src/state/AppDataContext';
 import { TabBar, type TabItem } from './src/components/TabBar';
@@ -89,9 +90,12 @@ function AppShell() {
       });
       setOnboardingRequested(false);
       setTab('search');
-      searchScreen.current?.startSearch(buildOnboardingSearch(result.origin, result.budgetHuf));
+      searchScreen.current?.startSearch({
+        ...buildOnboardingSearch(result.origin, result.budgetHuf),
+        travelers: preferences.lastTravelers ?? DEFAULT_TRAVELERS,
+      });
     },
-    [completeOnboarding],
+    [completeOnboarding, preferences.lastTravelers],
   );
 
   const skipOnboarding = useCallback(() => {

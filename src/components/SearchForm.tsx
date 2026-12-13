@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Minus, Plus, Search } from 'lucide-react-native';
+import { ChevronRight, MapPinned, Minus, Plus, Search, X } from 'lucide-react-native';
 import {
   CUSTOM_NIGHTS_MAX,
   CUSTOM_NIGHTS_MIN,
@@ -11,15 +11,21 @@ import {
 } from '../types/deals';
 import { DURATION_LABELS, ORIGIN_LABELS, REGION_LABELS, formatHufShort, formatNumber } from '../lib/format';
 import { clampNights, presetTargetNights, resolveTripNights } from '../lib/providers/dealSelection';
-import { dealSearchSchema } from '../lib/validation/dealSearch';
+import { countryFlag } from '../lib/data/destinationGeo';
+import { DEFAULT_TRAVELERS, resolveTravelers } from '../lib/travelers';
+import { BUDGET_MAX_HUF, BUDGET_MIN_HUF, dealSearchSchema } from '../lib/validation/dealSearch';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 import { Chip } from './Chip';
+import { CountryPickerModal } from './CountryPickerModal';
+import { StepButton } from './StepButton';
+import { TravelerSelector } from './TravelerSelector';
 
 export const DEFAULT_SEARCH: DealSearchInput = {
   budgetHuf: 200_000,
   origin: 'BUD',
   region: 'anywhere',
   duration: 'weekend',
+  travelers: DEFAULT_TRAVELERS,
 };
 
 const BUDGET_PRESETS = [100_000, 200_000, 350_000, 500_000];
@@ -41,11 +47,16 @@ export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Keres
   const [region, setRegion] = useState(initialValue.region);
   const [duration, setDuration] = useState(initialValue.duration);
   const [nightsText, setNightsText] = useState(String(resolveTripNights(initialValue).target));
+  const [travelers, setTravelers] = useState(() => resolveTravelers(initialValue));
+  const [countries, setCountries] = useState<string[]>(initialValue.countries ?? []);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const budgetDigits = budgetText.replace(/\D/g, '');
   const budgetDisplay = budgetDigits ? formatNumber(Number(budgetDigits)) : '';
   const nights = nightsText ? Number(nightsText) : Number.NaN;
+  const budgetValue = Number(budgetDigits);
+  const validBudget = budgetValue >= BUDGET_MIN_HUF && budgetValue <= BUDGET_MAX_HUF ? budgetValue : undefined;
 
   const clearError = (field: keyof DealSearchInput) =>
     setErrors((e) => (e[field] ? { ...e, [field]: undefined } : e));
@@ -64,6 +75,18 @@ export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Keres
 
   const step = (delta: number) => setCustomNights(Number.isNaN(nights) ? CUSTOM_NIGHTS_MIN : nights + delta);
 
+  // A destination is either a region or specific countries picked on the map.
+  const pickRegion = (key: Region) => {
+    setRegion(key);
+    setCountries([]);
+  };
+
+  const applyCountries = (picked: string[]) => {
+    setCountries(picked);
+    if (picked.length > 0) setRegion('anywhere');
+    setPickerOpen(false);
+  };
+
   const handleSubmit = () => {
     const result = dealSearchSchema.safeParse({
       budgetHuf: budgetDigits ? Number(budgetDigits) : Number.NaN,
@@ -71,6 +94,8 @@ export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Keres
       region,
       duration,
       customNights: duration === 'custom' ? nights : undefined,
+      travelers,
+      countries,
     });
     if (!result.success) {
       const next: FieldErrors = {};
@@ -120,6 +145,10 @@ export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Keres
         </View>
       </Field>
 
+      <Field label="Hány főre?">
+        <TravelerSelector value={travelers} onChange={setTravelers} budgetPerPersonHuf={validBudget} />
+      </Field>
+
       <Field label="Indulás">
         <View style={styles.segmented} accessibilityRole="radiogroup">
           {ORIGINS.map((code) => {
@@ -146,9 +175,49 @@ export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Keres
       <Field label="Cél">
         <View style={styles.chipRow}>
           {REGIONS.map((key) => (
-            <Chip key={key} label={REGION_LABELS[key]} selected={region === key} onPress={() => setRegion(key)} />
+            <Chip
+              key={key}
+              label={REGION_LABELS[key]}
+              selected={countries.length === 0 && region === key}
+              onPress={() => pickRegion(key)}
+            />
           ))}
         </View>
+        <Pressable
+          onPress={() => setPickerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={
+            countries.length > 0 ? `Kiválasztott országok: ${countries.join(', ')}. Módosítás a térképen` : 'Ország választása térképen'
+          }
+          style={({ pressed }) => [styles.mapButton, countries.length > 0 && styles.mapButtonActive, pressed && styles.submitPressedSoft]}
+        >
+          <View style={[styles.mapIcon, countries.length > 0 && styles.mapIconActive]}>
+            <MapPinned size={20} color={countries.length > 0 ? colors.onPrimary : colors.primary} />
+          </View>
+          <View style={styles.mapText}>
+            <Text style={styles.mapTitle} numberOfLines={1}>
+              {countries.length > 0
+                ? countries.map((name) => `${countryFlag(name)} ${name}`).join(', ')
+                : 'Térképen választok'}
+            </Text>
+            <Text style={styles.mapSub} numberOfLines={1}>
+              {countries.length > 0 ? `${countries.length} ország · koppints a módosításhoz` : 'Egy vagy több ország kijelölése'}
+            </Text>
+          </View>
+          {countries.length > 0 ? (
+            <Pressable
+              onPress={() => setCountries([])}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Országok törlése"
+              style={({ pressed }) => [styles.clearCountries, pressed && styles.submitPressedSoft]}
+            >
+              <X size={18} color={colors.inkMuted} />
+            </Pressable>
+          ) : (
+            <ChevronRight size={20} color={colors.inkFaint} />
+          )}
+        </Pressable>
       </Field>
 
       <Field label="Hossz" error={errors.customNights}>
@@ -197,6 +266,14 @@ export function SearchForm({ initialValue = DEFAULT_SEARCH, submitLabel = 'Keres
         <Search size={20} color={colors.onPrimary} strokeWidth={2.4} />
         <Text style={styles.submitLabel}>{submitLabel}</Text>
       </Pressable>
+
+      <CountryPickerModal
+        visible={pickerOpen}
+        initialSelection={countries}
+        origin={origin}
+        onClose={() => setPickerOpen(false)}
+        onApply={applyCountries}
+      />
     </View>
   );
 }
@@ -208,32 +285,6 @@ function Field({ label, error, children }: { label: string; error?: string; chil
       {children}
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
-  );
-}
-
-function StepButton({
-  label,
-  disabled,
-  onPress,
-  children,
-}: {
-  label: string;
-  disabled: boolean;
-  onPress: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      hitSlop={4}
-      style={({ pressed }) => [styles.stepButton, pressed && styles.stepButtonPressed, disabled && styles.stepButtonDisabled]}
-    >
-      {children}
-    </Pressable>
   );
 }
 
@@ -337,20 +388,6 @@ const styles = StyleSheet.create({
   stepperActive: {
     borderColor: colors.primary,
   },
-  stepButton: {
-    width: TOUCH_TARGET,
-    height: TOUCH_TARGET,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.sm,
-    backgroundColor: colors.surfaceMuted,
-  },
-  stepButtonPressed: {
-    backgroundColor: colors.border,
-  },
-  stepButtonDisabled: {
-    opacity: 0.35,
-  },
   stepperValue: {
     flexDirection: 'row',
     alignItems: 'baseline',
@@ -381,6 +418,55 @@ const styles = StyleSheet.create({
   },
   submitPressed: {
     backgroundColor: colors.primaryPressed,
+  },
+  submitPressedSoft: {
+    opacity: 0.8,
+  },
+  mapButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: TOUCH_TARGET + 16,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  mapButtonActive: {
+    borderColor: colors.primary,
+  },
+  mapIcon: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+    backgroundColor: colors.primarySoft,
+  },
+  mapIconActive: {
+    backgroundColor: colors.primary,
+  },
+  mapText: {
+    flex: 1,
+    gap: 1,
+  },
+  mapTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.ink,
+  },
+  mapSub: {
+    fontSize: 12,
+    color: colors.inkMuted,
+  },
+  clearCountries: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.pill,
   },
   submitLabel: {
     fontSize: 17,

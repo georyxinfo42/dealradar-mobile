@@ -17,6 +17,7 @@ import {
   Stamp,
   Sun,
   TrendingDown,
+  Users,
   X,
 } from 'lucide-react-native';
 import type { TravelDeal } from '../types/deals';
@@ -30,6 +31,7 @@ import { openAffiliateLink } from '../lib/openExternalUrl';
 import { purchaseService } from '../lib/payments/purchaseService';
 import { buildDealShareMessage, shareText } from '../lib/share/shareText';
 import { flightSavingsHuf } from '../lib/sortDeals';
+import { groupTotalHuf, resolveTravelers, roomsFor } from '../lib/travelers';
 import { PARTNER_DISCLOSURE_SHORT } from '../content/legal';
 import { useAppData } from '../state/AppDataContext';
 import { useItineraryUnlock } from '../hooks/useItineraryUnlock';
@@ -121,6 +123,9 @@ function DetailContent({
             />
           ) : null}
           <Badge icon={<CalendarDays size={13} color={colors.primary} />} label={`${deal.durationNights} éjszaka`} tone="primary" />
+          {resolveTravelers(deal) > 1 ? (
+            <Badge icon={<Users size={13} color={colors.primary} />} label={`${resolveTravelers(deal)} fő`} tone="primary" />
+          ) : null}
         </View>
 
         <View style={styles.insight}>
@@ -148,16 +153,26 @@ function CostCard({ deal, budgetHuf }: { deal: TravelDeal; budgetHuf?: number })
   const nights = Math.max(1, deal.durationNights);
   const transferHuf = getOriginTransferCostHuf(deal.origin);
   const savings = flightSavingsHuf(deal);
+  const travelers = resolveTravelers(deal);
+  const rooms = roomsFor(travelers);
 
   return (
     <View style={styles.card}>
       <View style={styles.totalRow}>
         <View style={styles.flex}>
-          <Text style={styles.cardEyebrow}>Becsült összköltség, 1 főre</Text>
+          <Text style={styles.cardEyebrow}>{travelers > 1 ? 'Becsült költség fejenként' : 'Becsült összköltség, 1 főre'}</Text>
           <Text style={styles.total}>{formatHuf(deal.totalEstimatedHuf)}</Text>
         </View>
         <BudgetBadge total={deal.totalEstimatedHuf} budgetHuf={budgetHuf} overBudget={deal.overBudget} />
       </View>
+
+      {travelers > 1 ? (
+        <View style={styles.groupTotal} accessible accessibilityLabel={`Összesen ${travelers} főre: ${formatHuf(groupTotalHuf(deal))}`}>
+          <Users size={16} color={colors.primary} />
+          <Text style={styles.groupTotalLabel}>Összesen {travelers} főre</Text>
+          <Text style={styles.groupTotalValue}>{formatHuf(groupTotalHuf(deal))}</Text>
+        </View>
+      ) : null}
 
       <View style={styles.divider} />
 
@@ -170,7 +185,11 @@ function CostCard({ deal, budgetHuf }: { deal: TravelDeal; budgetHuf?: number })
       <CostRow
         color={colors.costStay}
         label="Szállás"
-        sub={`${formatHuf(deal.stayTotalHuf / nights)} / éj × ${deal.durationNights}`}
+        sub={
+          travelers > 1
+            ? `${formatHuf(deal.stayTotalHuf / nights)} / fő / éj × ${deal.durationNights} · ${rooms} szoba, 2 fő / szoba`
+            : `${formatHuf(deal.stayTotalHuf / nights)} / éj × ${deal.durationNights}`
+        }
         value={deal.stayTotalHuf}
       />
       <CostRow
@@ -498,6 +517,17 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   total: { fontSize: 30, fontWeight: '800', letterSpacing: -0.5, color: colors.ink, fontVariant: ['tabular-nums'] },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  groupTotal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.md,
+    backgroundColor: colors.primarySoft,
+  },
+  groupTotalLabel: { flex: 1, fontSize: 14, fontWeight: '700', color: colors.primary },
+  groupTotalValue: { fontSize: 17, fontWeight: '800', color: colors.ink, fontVariant: ['tabular-nums'] },
   costRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   dot: { width: 10, height: 10, borderRadius: 5 },
   costLabel: { fontSize: 15, fontWeight: '700', color: colors.ink },

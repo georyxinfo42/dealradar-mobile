@@ -3,6 +3,7 @@ import type { TravelDeal } from '../../types/deals';
 import type { Itinerary } from '../../types/itinerary';
 import { ORIGIN_LABELS, formatHuf, formatStops } from '../format';
 import { dealFlightUrl } from '../affiliate/buildAffiliateUrl';
+import { groupTotalHuf, resolveTravelers } from '../travelers';
 
 const APP_NAME = 'DealRadar';
 
@@ -19,6 +20,11 @@ export function buildDealShareMessage(deal: TravelDeal, budgetHuf?: number): str
     `• Szállás: ${formatHuf(deal.stayTotalHuf)}`,
     `• Helyi költés: ${formatHuf(deal.dailySpendTotalHuf)}`,
   ];
+
+  const travelers = resolveTravelers(deal);
+  if (travelers > 1) {
+    lines.push(`Összesen ${travelers} főre: kb. ${formatHuf(groupTotalHuf(deal))} (szobánként 2 fő)`);
+  }
 
   if (budgetHuf) {
     const diff = budgetHuf - deal.totalEstimatedHuf;

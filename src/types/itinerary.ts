@@ -35,6 +35,8 @@ export interface ItineraryRequest {
   dailySpendTotalHuf?: number;
   transferNote?: string;
   tags?: string[];
+  /** Group size (2+); missing means one traveler. A hint only. */
+  travelers?: number;
   /** Stripe Checkout session id, required when payments are enabled. */
   sessionId?: string;
 }

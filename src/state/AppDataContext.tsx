@@ -30,6 +30,8 @@ interface AppData {
   preferences: UserPreferences;
   setDefaultOrigin: (origin: AirportCode) => void;
   setLastBudget: (budgetHuf: number) => void;
+  /** Remembers the budget and group size of the latest search for the next form. */
+  rememberSearch: (budgetHuf: number, travelers: number) => void;
   setTravelStyle: (style: TravelStyle) => void;
   /** Saves onboarding answers and marks onboarding done (also used for "Kihagyás"). */
   completeOnboarding: (answers: OnboardingAnswers) => void;
@@ -102,6 +104,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const setDefaultOrigin = useCallback((defaultOrigin: AirportCode) => patchPreferences({ defaultOrigin }), [patchPreferences]);
   const setLastBudget = useCallback((lastBudgetHuf: number) => patchPreferences({ lastBudgetHuf }), [patchPreferences]);
+  const rememberSearch = useCallback(
+    (lastBudgetHuf: number, lastTravelers: number) => patchPreferences({ lastBudgetHuf, lastTravelers }),
+    [patchPreferences],
+  );
 
   const setTravelStyle = useCallback((travelStyle: TravelStyle) => patchPreferences({ travelStyle }), [patchPreferences]);
 
@@ -129,6 +135,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       preferences,
       setDefaultOrigin,
       setLastBudget,
+      rememberSearch,
       setTravelStyle,
       completeOnboarding,
       resetPreferences,
@@ -144,6 +151,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       preferences,
       setDefaultOrigin,
       setLastBudget,
+      rememberSearch,
       setTravelStyle,
       completeOnboarding,
       resetPreferences,

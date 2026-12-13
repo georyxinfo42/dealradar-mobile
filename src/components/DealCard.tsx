@@ -1,11 +1,12 @@
 import { memo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowUpRight, Bus, Heart, Plane, Share2, Sparkles } from 'lucide-react-native';
+import { ArrowUpRight, Bus, Heart, Plane, Share2, Sparkles, Users } from 'lucide-react-native';
 import type { TravelDeal } from '../types/deals';
 import { ITINERARY_PRICE_HUF } from '../types/itinerary';
 import { formatHuf, formatNumber, formatStops } from '../lib/format';
 import { getOriginTransferCostHuf } from '../lib/data/cityCostEstimates';
 import { openAffiliateLink } from '../lib/openExternalUrl';
+import { groupTotalHuf, resolveTravelers } from '../lib/travelers';
 import { buildDealShareMessage, shareText } from '../lib/share/shareText';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 import { BudgetBadge } from './BudgetBadge';
@@ -23,6 +24,7 @@ interface DealCardProps {
 
 function DealCardBase({ deal, onOpenItinerary, onOpenDetail, saved, onToggleSave, budgetHuf }: DealCardProps) {
   const transferHuf = getOriginTransferCostHuf(deal.origin);
+  const travelers = resolveTravelers(deal);
 
   const openFlight = () => openAffiliateLink(deal, 'flight');
   const openStay = () => openAffiliateLink(deal, 'stay');
@@ -73,11 +75,20 @@ function DealCardBase({ deal, onOpenItinerary, onOpenDetail, saved, onToggleSave
 
       {/* Price hero */}
       <View style={styles.priceRow}>
-        <Text style={styles.price} accessibilityLabel={`Összesen kb. ${formatHuf(deal.totalEstimatedHuf)} fejenként`}>
+        <Text style={styles.price} accessibilityLabel={`Kb. ${formatHuf(deal.totalEstimatedHuf)} fejenként`}>
           {formatHuf(deal.totalEstimatedHuf)}
+          <Text style={styles.priceUnit}> / fő</Text>
         </Text>
         <BudgetBadge total={deal.totalEstimatedHuf} budgetHuf={budgetHuf} overBudget={deal.overBudget} />
       </View>
+      {travelers > 1 ? (
+        <View style={styles.groupRow} accessible accessibilityLabel={`Összesen ${travelers} főre kb. ${formatHuf(groupTotalHuf(deal))}`}>
+          <Users size={14} color={colors.primary} />
+          <Text style={styles.groupText}>
+            Összesen {travelers} főre: <Text style={styles.groupValue}>{formatHuf(groupTotalHuf(deal))}</Text>
+          </Text>
+        </View>
+      ) : null}
 
       <CostBreakdown flight={deal.flightPriceHuf} stay={deal.stayTotalHuf} local={deal.dailySpendTotalHuf} />
 
@@ -321,6 +332,27 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: '800',
     letterSpacing: -0.5,
+    color: colors.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  priceUnit: {
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: 0,
+    color: colors.inkMuted,
+  },
+  groupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+    marginTop: -spacing.sm,
+  },
+  groupText: {
+    fontSize: 13,
+    color: colors.inkMuted,
+  },
+  groupValue: {
+    fontWeight: '800',
     color: colors.ink,
     fontVariant: ['tabular-nums'],
   },

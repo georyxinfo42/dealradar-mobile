@@ -71,6 +71,7 @@ function buildUserPrompt(input: ItineraryInput): string {
     napiKoltopenzFt: daily ?? null,
     hazaiTranszfer: input.transferNote ?? null,
     erdeklodes: input.tags ?? [],
+    utazokSzama: input.travelers ?? 1,
   });
 }
 

@@ -1,4 +1,5 @@
 import type { AirportCode, TravelDeal } from '../../types/deals';
+import { clampTravelers, resolveTravelers, roomsFor } from '../travelers';
 
 /* ============================================================================
  * AFFILIATE CONFIGURATION — the only place partner ids and URLs are wired up.
@@ -39,7 +40,7 @@ export const AFFILIATE_PROGRAM_IDS: Readonly<Record<AffiliateKind, string | unde
 /**
  * 3. Partner URL templates per kind. Placeholders, URL-encoded on fill:
  *    {origin} {destination} {city} {country} {depart} {return}
- *    {checkin} {checkout} {nights} {marker}
+ *    {checkin} {checkout} {nights} {adults} {rooms} {marker}
  * A template containing {marker} carries its own tracking and is used as-is;
  * otherwise tracking is added like for the built-in URLs.
  */
@@ -73,6 +74,8 @@ export type AffiliateTarget =
       /** Destination IATA code. */
       airportCode: string;
       durationNights: number;
+      /** Passengers (default 1). */
+      travelers?: number;
       departDate?: Date;
       /** Upstream deep link (live data); used as the base URL when it is a safe https URL. */
       deepLink?: string;
@@ -82,6 +85,8 @@ export type AffiliateTarget =
       destinationCity: string;
       destinationCountry?: string;
       durationNights: number;
+      /** Guests (default 1); two share a room. */
+      travelers?: number;
       checkIn?: Date;
     }
   | {
@@ -190,6 +195,8 @@ interface TemplateValues {
   checkin?: string;
   checkout?: string;
   nights?: string;
+  adults?: string;
+  rooms?: string;
 }
 
 /** Placeholder values plus the built-in fallback URL for a target. */
@@ -204,6 +211,7 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
         depart: isoDate(depart),
         return: isoDate(back),
         nights: String(target.durationNights),
+        adults: String(clampTravelers(target.travelers ?? 1)),
       };
       if (isSafeExternalUrl(target.deepLink)) return { values, fallback: new URL(target.deepLink) };
 
@@ -212,7 +220,7 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
       const url = new URL(
         `${FALLBACK_PARTNERS.flight}/transport/flights/${origin}/${dest}/${skyscannerDate(depart)}/${skyscannerDate(back)}/`,
       );
-      url.searchParams.set('adultsv2', '1');
+      url.searchParams.set('adultsv2', values.adults ?? '1');
       url.searchParams.set('cabinclass', 'economy');
       url.searchParams.set('rtn', '1');
       url.searchParams.set('currency', 'HUF');
@@ -223,6 +231,8 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
     case 'stay': {
       const checkIn = target.checkIn ?? defaultDepartureDate();
       const checkOut = addDays(checkIn, Math.max(1, target.durationNights));
+      const adults = String(clampTravelers(target.travelers ?? 1));
+      const rooms = String(roomsFor(target.travelers ?? 1));
       const query = target.destinationCountry
         ? `${target.destinationCity}, ${target.destinationCountry}`
         : target.destinationCity;
@@ -230,9 +240,9 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
       url.searchParams.set('ss', query);
       url.searchParams.set('checkin', isoDate(checkIn));
       url.searchParams.set('checkout', isoDate(checkOut));
-      url.searchParams.set('group_adults', '1');
+      url.searchParams.set('group_adults', adults);
       url.searchParams.set('group_children', '0');
-      url.searchParams.set('no_rooms', '1');
+      url.searchParams.set('no_rooms', rooms);
       url.searchParams.set('selected_currency', 'HUF');
       url.searchParams.set('lang', 'hu');
       return {
@@ -242,6 +252,8 @@ function describe(target: AffiliateTarget): { values: TemplateValues; fallback: 
           checkin: isoDate(checkIn),
           checkout: isoDate(checkOut),
           nights: String(target.durationNights),
+          adults,
+          rooms,
         },
         fallback: url,
       };
@@ -338,6 +350,7 @@ export function buildDealAffiliateUrl(deal: TravelDeal, kind: AffiliateKind, opt
           origin: deal.origin,
           airportCode: deal.airportCode,
           durationNights: deal.durationNights,
+          travelers: resolveTravelers(deal),
           deepLink: upstreamDeepLink(deal),
         },
         options,
@@ -349,6 +362,7 @@ export function buildDealAffiliateUrl(deal: TravelDeal, kind: AffiliateKind, opt
           destinationCity: deal.destinationCity,
           destinationCountry: deal.destinationCountry,
           durationNights: deal.durationNights,
+          travelers: resolveTravelers(deal),
         },
         options,
       );

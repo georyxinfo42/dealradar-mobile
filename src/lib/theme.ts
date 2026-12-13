@@ -23,6 +23,13 @@ export const colors = {
   costFlight: '#2B44E0',
   costStay: '#7C8CF4',
   costLocal: '#C3CBFA',
+  /** Destination picker map: a dark "radar" panel. */
+  mapBackground: '#0B1222',
+  mapGrid: 'rgba(195, 203, 250, 0.07)',
+  mapRing: 'rgba(124, 140, 244, 0.16)',
+  mapPin: '#7C8CF4',
+  mapPinMuted: 'rgba(124, 140, 244, 0.35)',
+  mapLabel: '#F4F5F7',
 } as const;
 
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
