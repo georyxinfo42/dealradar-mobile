@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AirportCode, TravelDeal } from '../types/deals';
+import type { AirportCode, TravelDeal, TravelStyle } from '../types/deals';
 import type { Itinerary } from '../types/itinerary';
 import {
   DEFAULT_PREFERENCES,
   getPreferences,
   getSavedDeals,
   getUnlockedEntries,
+  resetPreferences as resetStoredPreferences,
   saveUnlockedItinerary,
   setSavedDeals,
   updatePreferences,
@@ -29,7 +30,14 @@ interface AppData {
   preferences: UserPreferences;
   setDefaultOrigin: (origin: AirportCode) => void;
   setLastBudget: (budgetHuf: number) => void;
+  setTravelStyle: (style: TravelStyle) => void;
+  /** Saves onboarding answers and marks onboarding done (also used for "Kihagyás"). */
+  completeOnboarding: (answers: OnboardingAnswers) => void;
+  /** Factory preferences; onboarding shows again. Saved deals and purchases stay. */
+  resetPreferences: () => void;
 }
+
+export type OnboardingAnswers = Partial<Pick<UserPreferences, 'defaultOrigin' | 'travelStyle' | 'lastBudgetHuf'>>;
 
 const AppDataContext = createContext<AppData | null>(null);
 
@@ -95,6 +103,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const setDefaultOrigin = useCallback((defaultOrigin: AirportCode) => patchPreferences({ defaultOrigin }), [patchPreferences]);
   const setLastBudget = useCallback((lastBudgetHuf: number) => patchPreferences({ lastBudgetHuf }), [patchPreferences]);
 
+  const setTravelStyle = useCallback((travelStyle: TravelStyle) => patchPreferences({ travelStyle }), [patchPreferences]);
+
+  const completeOnboarding = useCallback(
+    (answers: OnboardingAnswers) => patchPreferences({ ...answers, hasCompletedOnboarding: true }),
+    [patchPreferences],
+  );
+
+  const resetPreferences = useCallback(() => {
+    setPreferences(DEFAULT_PREFERENCES);
+    resetStoredPreferences().catch(() => undefined);
+  }, []);
+
   const value = useMemo<AppData>(
     () => ({
       hydrated,
@@ -109,8 +129,25 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       preferences,
       setDefaultOrigin,
       setLastBudget,
+      setTravelStyle,
+      completeOnboarding,
+      resetPreferences,
     }),
-    [hydrated, savedDeals, toggleSaved, removeSaved, unlocked, recordUnlock, reloadUnlocked, preferences, setDefaultOrigin, setLastBudget],
+    [
+      hydrated,
+      savedDeals,
+      toggleSaved,
+      removeSaved,
+      unlocked,
+      recordUnlock,
+      reloadUnlocked,
+      preferences,
+      setDefaultOrigin,
+      setLastBudget,
+      setTravelStyle,
+      completeOnboarding,
+      resetPreferences,
+    ],
   );
 
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;

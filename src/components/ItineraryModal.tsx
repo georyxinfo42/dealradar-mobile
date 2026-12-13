@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowUpRight,
@@ -23,11 +23,11 @@ import type { AffiliateKind } from '../lib/affiliate/buildAffiliateUrl';
 import { openAffiliateLink } from '../lib/openExternalUrl';
 import { buildTemplateItinerary } from '../lib/itinerary/templateItinerary';
 import { purchaseService } from '../lib/payments/purchaseService';
-import { fetchItinerary, toItineraryRequest } from '../lib/services/dealService';
+import { toItineraryRequest } from '../lib/services/dealService';
 import { buildItineraryShareMessage, shareText } from '../lib/share/shareText';
 import { getUnlockedItinerary } from '../lib/storage/appStorage';
 import { PARTNER_DISCLOSURE_SHORT } from '../content/legal';
-import { useAppData } from '../state/AppDataContext';
+import { useItineraryUnlock } from '../hooks/useItineraryUnlock';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 
 interface ItineraryModalProps {
@@ -54,14 +54,10 @@ export function ItineraryModal({ deal, onClose }: ItineraryModalProps) {
   );
 }
 
-type ViewState =
-  | { kind: 'loading' }
-  | { kind: 'locked' }
-  | { kind: 'unlocking' }
-  | { kind: 'unlocked'; itinerary: Itinerary };
+type ViewState = { kind: 'loading' } | { kind: 'locked' } | { kind: 'unlocked'; itinerary: Itinerary };
 
 function ItineraryContent({ deal, onClose }: { deal: TravelDeal; onClose: () => void }) {
-  const { recordUnlock } = useAppData();
+  const { unlock: runUnlock, busy } = useItineraryUnlock(deal);
   const [state, setState] = useState<ViewState>({ kind: 'loading' });
 
   useEffect(() => {
@@ -75,21 +71,9 @@ function ItineraryContent({ deal, onClose }: { deal: TravelDeal; onClose: () => 
   }, [deal.id]);
 
   const unlock = useCallback(async () => {
-    setState({ kind: 'unlocking' });
-    const purchase = await purchaseService.purchaseItinerary(deal);
-    if (purchase.status !== 'success') {
-      setState({ kind: 'locked' });
-      if (purchase.status === 'error') Alert.alert('A vásárlás nem sikerült', purchase.message);
-      return;
-    }
-    const { itinerary } = await fetchItinerary(deal, purchase.transactionId);
-    try {
-      await recordUnlock(deal, itinerary, purchase.transactionId);
-    } catch {
-      Alert.alert('Mentési hiba', 'Az útitervet most megnézheted, de nem sikerült elmenteni a készülékre.');
-    }
-    setState({ kind: 'unlocked', itinerary });
-  }, [deal, recordUnlock]);
+    const itinerary = await runUnlock();
+    if (itinerary) setState({ kind: 'unlocked', itinerary });
+  }, [runUnlock]);
 
   const itinerary = state.kind === 'unlocked' ? state.itinerary : null;
 
@@ -131,7 +115,7 @@ function ItineraryContent({ deal, onClose }: { deal: TravelDeal; onClose: () => 
       ) : itinerary ? (
         <ItineraryBody itinerary={itinerary} deal={deal} />
       ) : (
-        <LockedPreview deal={deal} busy={state.kind === 'unlocking'} onUnlock={unlock} />
+        <LockedPreview deal={deal} busy={busy} onUnlock={unlock} />
       )}
     </SafeAreaView>
   );
@@ -140,7 +124,7 @@ function ItineraryContent({ deal, onClose }: { deal: TravelDeal; onClose: () => 
 function LockedPreview({ deal, busy, onUnlock }: { deal: TravelDeal; busy: boolean; onUnlock: () => void }) {
   // The template gives an honest preview of the structure without revealing the plan.
   const preview = useMemo(() => buildTemplateItinerary(toItineraryRequest(deal)), [deal]);
-  const isDemo = purchaseService.mode === 'demo';
+  const isDemo = purchaseService.mode === 'preview';
   const ctaLabel = isDemo ? 'Útiterv feloldása' : `Feloldás – ${formatHuf(purchaseService.priceHuf)}`;
 
   return (

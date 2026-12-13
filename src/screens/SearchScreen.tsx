@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -15,7 +15,7 @@ import { PlaneTakeoff, SlidersHorizontal } from 'lucide-react-native';
 import type { DealSearchInput, TravelDeal } from '../types/deals';
 import { fetchDeals, type DealFetchResult } from '../lib/services/dealService';
 import { REGION_LABELS, formatHuf, formatTripLength } from '../lib/format';
-import { sortDeals, type DealSort } from '../lib/sortDeals';
+import { DEFAULT_SORT, sortDeals, type DealSort } from '../lib/sortDeals';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 import { useAppData } from '../state/AppDataContext';
 import { DEFAULT_SEARCH, SearchForm } from '../components/SearchForm';
@@ -28,15 +28,22 @@ type Source = Pick<DealFetchResult, 'isLive' | 'isCached'>;
 
 interface SearchScreenProps {
   onOpenItinerary: (deal: TravelDeal) => void;
+  onOpenDetail: (deal: TravelDeal, budgetHuf?: number) => void;
+  ref?: Ref<SearchScreenHandle>;
 }
 
-export function SearchScreen({ onOpenItinerary }: SearchScreenProps) {
+export interface SearchScreenHandle {
+  /** Runs a search immediately with the default sort (e.g. the tailored one after onboarding). */
+  startSearch: (input: DealSearchInput) => void;
+}
+
+export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScreenProps) {
   const { hydrated, preferences, savedIds, toggleSaved, setLastBudget } = useAppData();
   const [search, setSearch] = useState<DealSearchInput | null>(null);
   const [deals, setDeals] = useState<TravelDeal[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sort, setSort] = useState<DealSort>('value');
+  const [sort, setSort] = useState<DealSort>(DEFAULT_SORT);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [source, setSource] = useState<Source | null>(null);
   const requestId = useRef(0);
@@ -65,7 +72,24 @@ export function SearchScreen({ onOpenItinerary }: SearchScreenProps) {
     }
   }, [setLastBudget]);
 
-  const sortedDeals = useMemo(() => sortDeals(deals, sort), [deals, sort]);
+  useImperativeHandle(
+    ref,
+    () => ({
+      startSearch: (input) => {
+        setSort(DEFAULT_SORT);
+        runSearch(input);
+      },
+    }),
+    [runSearch],
+  );
+
+  const searchedBudget = search?.budgetHuf;
+  const openDetail = useCallback((deal: TravelDeal) => onOpenDetail(deal, searchedBudget), [onOpenDetail, searchedBudget]);
+
+  const sortedDeals = useMemo(
+    () => sortDeals(deals, sort, { travelStyle: preferences.travelStyle }),
+    [deals, sort, preferences.travelStyle],
+  );
   const withinCount = useMemo(() => sortedDeals.filter((d) => !d.overBudget).length, [sortedDeals]);
 
   // The welcome form starts from the stored default airport and last budget.
@@ -163,6 +187,7 @@ export function SearchScreen({ onOpenItinerary }: SearchScreenProps) {
             <DealCard
               deal={item}
               onOpenItinerary={onOpenItinerary}
+              onOpenDetail={openDetail}
               saved={savedIds.has(item.id)}
               onToggleSave={toggleSaved}
               budgetHuf={search.budgetHuf}

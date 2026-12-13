@@ -85,6 +85,14 @@ function pickVaried(deals: TravelDeal[], limit: number): TravelDeal[] {
   return picked;
 }
 
+/** Median fare across the carriers on a route: what a traveller "usually" pays there. */
+function medianFlightPrice(deals: readonly TravelDeal[]): number | undefined {
+  if (deals.length === 0) return undefined;
+  const prices = deals.map((d) => d.flightPriceHuf).sort((a, b) => a - b);
+  const mid = Math.floor(prices.length / 2);
+  return prices.length % 2 === 1 ? prices[mid] : roundTo1000((prices[mid - 1] + prices[mid]) / 2);
+}
+
 /** All estimated deals for a search before budget selection. */
 export function generateMockCandidates(input: DealSearchInput): TravelDeal[] {
   const nights = resolveTripNights(input).target;
@@ -94,10 +102,12 @@ export function generateMockCandidates(input: DealSearchInput): TravelDeal[] {
     const city = getCityCostEstimate(route.dest);
     if (!city || (input.region !== 'anywhere' && city.region !== input.region)) continue;
 
-    const deals = route.options
+    const routeDeals = route.options
       .filter((option) => option.origins.includes(input.origin))
       .map((option) => buildDeal(route, option, input.origin, nights))
       .filter((deal): deal is TravelDeal => deal !== null);
+    const typicalFlightPriceHuf = medianFlightPrice(routeDeals);
+    const deals = routeDeals.map((deal) => ({ ...deal, typicalFlightPriceHuf }));
 
     candidates.push(...(input.region === 'anywhere' ? pickVaried(deals, MAX_OPTIONS_PER_DEST_ANYWHERE) : deals));
   }

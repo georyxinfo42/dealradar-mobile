@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { z } from 'zod';
-import type { AirportCode, DealSearchInput, TravelDeal } from '../../types/deals';
+import type { AirportCode, DealSearchInput, TravelDeal, TravelStyle } from '../../types/deals';
 import type { Itinerary } from '../../types/itinerary';
-import { airportCodeSchema, itinerarySchema, travelDealSchema } from '../validation/schemas';
+import { airportCodeSchema, itinerarySchema, travelDealSchema, travelStyleSchema } from '../validation/schemas';
 
 /**
  * Typed, versioned wrappers around AsyncStorage. Every read is validated and
@@ -14,6 +14,7 @@ const KEYS = {
   savedDeals: `${PREFIX}/savedDeals/v1`,
   unlockedIndex: `${PREFIX}/unlockedItineraries/v1`,
   preferences: `${PREFIX}/preferences/v1`,
+  purchases: `${PREFIX}/purchases/v1`,
 } as const;
 /** Each itinerary gets its own key so no single value grows past Android's per-row limit. */
 const itineraryKey = (dealId: string) => `${PREFIX}/itinerary/v1:${dealId}`;
@@ -110,10 +111,17 @@ export async function saveUnlockedItinerary(
 const preferencesSchema = z.object({
   defaultOrigin: airportCodeSchema,
   lastBudgetHuf: z.number().int().positive().optional(),
+  // Defaults keep preferences stored by older app versions valid.
+  travelStyle: travelStyleSchema.default('balanced'),
+  hasCompletedOnboarding: z.boolean().default(false),
 });
 export type UserPreferences = z.infer<typeof preferencesSchema>;
 
-export const DEFAULT_PREFERENCES: UserPreferences = { defaultOrigin: 'BUD' };
+export const DEFAULT_PREFERENCES: UserPreferences = {
+  defaultOrigin: 'BUD',
+  travelStyle: 'balanced',
+  hasCompletedOnboarding: false,
+};
 
 export function getPreferences(): Promise<UserPreferences> {
   return readJson(KEYS.preferences, preferencesSchema, DEFAULT_PREFERENCES);
@@ -125,8 +133,42 @@ export async function updatePreferences(patch: Partial<UserPreferences>): Promis
   return next;
 }
 
+/** Restores factory preferences (onboarding shows again). Saved deals and purchases are untouched. */
+export async function resetPreferences(): Promise<UserPreferences> {
+  await writeJson(KEYS.preferences, DEFAULT_PREFERENCES);
+  return DEFAULT_PREFERENCES;
+}
+
 export const setDefaultOrigin = (defaultOrigin: AirportCode) => updatePreferences({ defaultOrigin });
 export const setLastBudget = (lastBudgetHuf: number) => updatePreferences({ lastBudgetHuf });
+export const setTravelStyle = (travelStyle: TravelStyle) => updatePreferences({ travelStyle });
+
+// ---------------------------------------------------------------------------
+// Purchase receipts
+// ---------------------------------------------------------------------------
+
+/**
+ * Written the moment a purchase succeeds, before the itinerary is fetched, so a
+ * paid unlock is never lost (and never charged twice) if the app dies mid-flow.
+ */
+const purchaseRecordSchema = z.object({
+  dealId: z.string().min(1),
+  purchasedAt: z.number(),
+  transactionId: z.string().optional(),
+});
+export type PurchaseRecord = z.infer<typeof purchaseRecordSchema>;
+const purchaseRecordsSchema = z.array(purchaseRecordSchema);
+
+export function getPurchaseRecords(): Promise<PurchaseRecord[]> {
+  return readJson(KEYS.purchases, purchaseRecordsSchema, []);
+}
+
+export async function addPurchaseRecord(dealId: string, transactionId?: string): Promise<PurchaseRecord[]> {
+  const record: PurchaseRecord = { dealId, purchasedAt: Date.now(), transactionId };
+  const next = [record, ...(await getPurchaseRecords()).filter((r) => r.dealId !== dealId)];
+  await writeJson(KEYS.purchases, next);
+  return next;
+}
 
 // ---------------------------------------------------------------------------
 // Search cache (1 hour TTL)

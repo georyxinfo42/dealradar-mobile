@@ -1,5 +1,8 @@
 export type AirportCode = 'BUD' | 'VIE' | 'BTS';
 
+/** Preferred trade-off between price and comfort, chosen during onboarding. */
+export type TravelStyle = 'budget' | 'balanced' | 'comfort';
+
 export type Region = 'europe' | 'asia' | 'middle_east' | 'anywhere';
 
 /** Trip length presets; `custom` uses `DealSearchInput.customNights`. */
@@ -43,6 +46,11 @@ export interface TravelDeal {
   /** Connection airport IATA code when `stopsCount` > 0. */
   viaAirport?: string;
   fareTier?: FareTier;
+  /**
+   * Typical round-trip fare on this route (median across carriers), used for the
+   * "savings" sort and the "cheaper than usual" hint. Missing on older/live deals.
+   */
+  typicalFlightPriceHuf?: number;
   /** True when the deal is a nearest-over-budget alternative. */
   overBudget?: boolean;
 }

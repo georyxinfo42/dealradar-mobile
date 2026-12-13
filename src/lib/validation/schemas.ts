@@ -29,6 +29,7 @@ export const travelDealSchema = z.object({
   stopsCount: z.number().int().nonnegative().optional(),
   viaAirport: z.string().optional(),
   fareTier: z.enum(['budget', 'standard', 'comfort']).optional(),
+  typicalFlightPriceHuf: z.number().nonnegative().optional(),
   overBudget: z.boolean().optional(),
 }) satisfies z.ZodType<TravelDeal>;
 
@@ -61,3 +62,5 @@ export const itinerarySchema = z.object({
 }) satisfies z.ZodType<Itinerary>;
 
 export const airportCodeSchema = airportCode;
+
+export const travelStyleSchema = z.enum(['budget', 'balanced', 'comfort']);

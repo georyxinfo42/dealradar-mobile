@@ -9,6 +9,7 @@ import { useAppData } from '../state/AppDataContext';
 
 interface SavedScreenProps {
   onOpenItinerary: (deal: TravelDeal) => void;
+  onOpenDetail: (deal: TravelDeal) => void;
 }
 
 interface Row {
@@ -16,7 +17,7 @@ interface Row {
   unlocked: boolean;
 }
 
-export function SavedScreen({ onOpenItinerary }: SavedScreenProps) {
+export function SavedScreen({ onOpenItinerary, onOpenDetail }: SavedScreenProps) {
   const { savedDeals, unlocked, unlockedIds, removeSaved } = useAppData();
 
   // Unlocked itineraries are always kept; saved deals without one can be removed.
@@ -37,7 +38,13 @@ export function SavedScreen({ onOpenItinerary }: SavedScreenProps) {
         sections={sections}
         keyExtractor={(row) => row.deal.id}
         renderItem={({ item }) => (
-          <SavedRow deal={item.deal} unlocked={item.unlocked} onOpen={onOpenItinerary} onRemove={removeSaved} />
+          <SavedRow
+            deal={item.deal}
+            unlocked={item.unlocked}
+            onOpen={onOpenItinerary}
+            onOpenDetail={onOpenDetail}
+            onRemove={removeSaved}
+          />
         )}
         renderSectionHeader={({ section }) => <Text style={styles.sectionTitle}>{section.title}</Text>}
         ListHeaderComponent={
@@ -73,13 +80,19 @@ interface SavedRowProps {
   deal: TravelDeal;
   unlocked: boolean;
   onOpen: (deal: TravelDeal) => void;
+  onOpenDetail: (deal: TravelDeal) => void;
   onRemove: (dealId: string) => void;
 }
 
-const SavedRow = memo(function SavedRow({ deal, unlocked, onOpen, onRemove }: SavedRowProps) {
+const SavedRow = memo(function SavedRow({ deal, unlocked, onOpen, onOpenDetail, onRemove }: SavedRowProps) {
   return (
     <View style={styles.row}>
-      <View style={styles.rowText}>
+      <Pressable
+        onPress={() => onOpenDetail(deal)}
+        accessibilityRole="button"
+        accessibilityHint="Megnyitja a részleteket"
+        style={({ pressed }) => [styles.rowText, pressed && styles.pressed]}
+      >
         <Text style={styles.city} numberOfLines={1}>
           {deal.destinationCity}
         </Text>
@@ -92,7 +105,7 @@ const SavedRow = memo(function SavedRow({ deal, unlocked, onOpen, onRemove }: Sa
             <Text style={styles.unlockedText}>Útiterv feloldva</Text>
           </View>
         ) : null}
-      </View>
+      </Pressable>
 
       <Pressable
         onPress={() => onOpen(deal)}

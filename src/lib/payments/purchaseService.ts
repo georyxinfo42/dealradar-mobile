@@ -1,96 +1,239 @@
 import { REVENUECAT_API_KEY } from '../../config/api';
-import type { TravelDeal } from '../../types/deals';
 import { ITINERARY_PRICE_HUF } from '../../types/itinerary';
-import { getUnlockedEntries } from '../storage/appStorage';
+import { addPurchaseRecord, getPurchaseRecords, getUnlockedEntries } from '../storage/appStorage';
 
-/** Store product (App Store Connect + Google Play Console), consumable: one purchase unlocks one itinerary. */
+/**
+ * In-app purchases for paid itineraries.
+ *
+ * Two providers sit behind one API:
+ *  - preview: no charge, every unlock succeeds. Used automatically when
+ *    react-native-purchases is not installed/registered, no RevenueCat key is
+ *    set, or the SDK fails to start (e.g. Expo Go has no native module).
+ *  - store: real purchases through RevenueCat.
+ *
+ * Going live (needs a development or store build, not Expo Go):
+ *   1. npx expo install react-native-purchases
+ *   2. In App.tsx, before initPurchases runs:
+ *        import Purchases from 'react-native-purchases';
+ *        registerPurchasesSdk(Purchases);
+ *   3. Set EXPO_PUBLIC_REVENUECAT_IOS_KEY / _ANDROID_KEY (.env and EAS env vars).
+ *   4. In RevenueCat: add the store product ITINERARY_PRODUCT_ID and, if used,
+ *      the entitlement PRO_ENTITLEMENT_ID.
+ */
+
+/** Store product (App Store Connect + Google Play Console). */
 export const ITINERARY_PRODUCT_ID = 'dealradar_itinerary_2490';
 
+/**
+ * RevenueCat entitlement. While it is active every itinerary unlocks without a
+ * new charge (e.g. a non-consumable "Pro" product or a granted promo). A
+ * consumable per-itinerary product never activates it on its own.
+ */
+export const PRO_ENTITLEMENT_ID = 'pro_itinerary';
+
+export type PurchaseMode = 'preview' | 'store';
+
+/** Why the app is in preview mode; null in store mode. */
+export type PreviewReason = 'sdk-missing' | 'key-missing' | 'init-failed' | null;
+
 export type PurchaseResult =
-  | { status: 'success'; transactionId?: string }
+  | {
+      status: 'success';
+      transactionId?: string;
+      /** True when the itinerary was already owned on this device (or via Pro): nothing was charged. */
+      alreadyOwned?: boolean;
+    }
   | { status: 'cancelled' }
   | { status: 'error'; message: string };
 
-export interface RestoreResult {
-  /** Deal ids whose itineraries are available on this device after the restore. */
-  dealIds: string[];
-}
+export type RestoreResult =
+  | {
+      status: 'success';
+      mode: PurchaseMode;
+      /** Whether PRO_ENTITLEMENT_ID is active after the restore (always false in preview). */
+      proActive: boolean;
+      /** Deal ids whose itineraries are available on this device. */
+      dealIds: string[];
+    }
+  | { status: 'error'; message: string };
 
-export interface PurchaseProvider {
-  readonly mode: 'demo' | 'store';
-  purchaseItinerary(deal: TravelDeal): Promise<PurchaseResult>;
+interface PurchaseProvider {
+  readonly mode: PurchaseMode;
+  purchaseItinerary(dealId: string): Promise<PurchaseResult>;
   restorePurchases(): Promise<RestoreResult>;
 }
 
-async function localUnlockedIds(): Promise<string[]> {
-  return (await getUnlockedEntries()).map((entry) => entry.dealId);
+// ---------------------------------------------------------------------------
+// The slice of react-native-purchases this file uses. Kept local so the app
+// compiles and bundles without the package installed.
+// ---------------------------------------------------------------------------
+
+interface RcCustomerInfo {
+  entitlements: { active: Record<string, unknown> };
 }
 
-/** No real charge: used until a RevenueCat key is configured (dev builds, Expo Go, early releases). */
-const demoProvider: PurchaseProvider = {
-  mode: 'demo',
+interface RcStoreProduct {
+  identifier: string;
+}
+
+interface RcPurchasesSdk {
+  configure(options: { apiKey: string }): void;
+  getProducts(productIdentifiers: string[], type?: string): Promise<RcStoreProduct[]>;
+  purchaseStoreProduct(product: RcStoreProduct): Promise<{
+    customerInfo: RcCustomerInfo;
+    transaction?: { transactionIdentifier?: string } | null;
+  }>;
+  restorePurchases(): Promise<RcCustomerInfo>;
+  getCustomerInfo(): Promise<RcCustomerInfo>;
+}
+
+const isProActive = (info: RcCustomerInfo) => PRO_ENTITLEMENT_ID in info.entitlements.active;
+
+const isUserCancelled = (error: unknown) =>
+  typeof error === 'object' && error !== null && (error as { userCancelled?: unknown }).userCancelled === true;
+
+/** Deal ids unlocked on this device: saved itineraries plus paid receipts whose body is not stored yet. */
+async function localUnlockedIds(): Promise<string[]> {
+  const [entries, receipts] = await Promise.all([getUnlockedEntries(), getPurchaseRecords()]);
+  return [...new Set([...entries.map((e) => e.dealId), ...receipts.map((r) => r.dealId)])];
+}
+
+// ---------------------------------------------------------------------------
+// Providers
+// ---------------------------------------------------------------------------
+
+const previewProvider: PurchaseProvider = {
+  mode: 'preview',
   async purchaseItinerary() {
     return { status: 'success' };
   },
   async restorePurchases() {
-    return { dealIds: await localUnlockedIds() };
+    try {
+      return { status: 'success', mode: 'preview', proActive: false, dealIds: await localUnlockedIds() };
+    } catch {
+      return { status: 'error', message: 'Nem sikerült beolvasni a feloldott útiterveket.' };
+    }
   },
 };
 
-/*
- * RevenueCat drop-in (requires a development build, not Expo Go):
- *
- *   npx expo install react-native-purchases
- *
- *   import Purchases, { PURCHASES_ERROR_CODE } from 'react-native-purchases';
- *
- *   const storeProvider: PurchaseProvider = {
- *     mode: 'store',
- *     async purchaseItinerary() {
- *       try {
- *         const [product] = await Purchases.getProducts([ITINERARY_PRODUCT_ID]);
- *         if (!product) return { status: 'error', message: 'A termék most nem érhető el.' };
- *         const { transaction } = await Purchases.purchaseStoreProduct(product);
- *         return { status: 'success', transactionId: transaction.transactionIdentifier };
- *       } catch (e: any) {
- *         if (e?.userCancelled || e?.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR) return { status: 'cancelled' };
- *         return { status: 'error', message: 'A vásárlás nem sikerült. Próbáld újra.' };
- *       }
- *     },
- *     async restorePurchases() {
- *       await Purchases.restorePurchases();
- *       // Consumables are not restored by the stores themselves: re-download the
- *       // user's itineraries from the backend here, keyed by the RevenueCat app user id.
- *       return { dealIds: await localUnlockedIds() };
- *     },
- *   };
- *
- * Then call `Purchases.configure({ apiKey: REVENUECAT_API_KEY })` once in
- * `initPurchases()` and return `storeProvider` from `getProvider()`.
- */
+function createStoreProvider(sdk: RcPurchasesSdk): PurchaseProvider {
+  return {
+    mode: 'store',
+    async purchaseItinerary() {
+      try {
+        if (isProActive(await sdk.getCustomerInfo())) return { status: 'success', alreadyOwned: true };
 
+        // Per-itinerary purchases are in-app products, not subscriptions.
+        const [product] = await sdk.getProducts([ITINERARY_PRODUCT_ID], 'NON_SUBSCRIPTION');
+        if (!product) return { status: 'error', message: 'A termék most nem érhető el. Próbáld újra később.' };
+
+        const { transaction } = await sdk.purchaseStoreProduct(product);
+        return { status: 'success', transactionId: transaction?.transactionIdentifier };
+      } catch (error) {
+        if (isUserCancelled(error)) return { status: 'cancelled' };
+        return { status: 'error', message: 'A vásárlás nem sikerült. Ellenőrizd az internetkapcsolatot, és próbáld újra.' };
+      }
+    },
+    async restorePurchases() {
+      try {
+        const info = await sdk.restorePurchases();
+        // The stores do not restore consumables: itineraries bought on another
+        // device must come from the backend (keyed by the RevenueCat app user id).
+        // Until that exists, report what this device already holds.
+        return { status: 'success', mode: 'store', proActive: isProActive(info), dealIds: await localUnlockedIds() };
+      } catch {
+        return {
+          status: 'error',
+          message: 'Nem sikerült kapcsolódni az áruházhoz. Ellenőrizd az internetkapcsolatot, és próbáld újra.',
+        };
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Setup
+// ---------------------------------------------------------------------------
+
+let registeredSdk: RcPurchasesSdk | null = null;
+let provider: PurchaseProvider = previewProvider;
+let previewReason: PreviewReason = 'sdk-missing';
 let initialized = false;
 
-/** Call once at app start; safe to call repeatedly. */
+/**
+ * Hands the react-native-purchases default export to this service. Call it
+ * before initPurchases(). Typed loosely so it accepts the real SDK class
+ * without this file importing the package.
+ */
+export function registerPurchasesSdk(sdk: unknown): void {
+  registeredSdk = sdk as RcPurchasesSdk;
+}
+
+/** Call once at app start; later calls do nothing. Never throws. */
 export function initPurchases(): void {
   if (initialized) return;
   initialized = true;
-  // With react-native-purchases installed: if (REVENUECAT_API_KEY) Purchases.configure({ apiKey: REVENUECAT_API_KEY });
+
+  if (!registeredSdk) {
+    previewReason = 'sdk-missing';
+    return;
+  }
+  if (!REVENUECAT_API_KEY) {
+    previewReason = 'key-missing';
+    return;
+  }
+  try {
+    registeredSdk.configure({ apiKey: REVENUECAT_API_KEY });
+    provider = createStoreProvider(registeredSdk);
+    previewReason = null;
+  } catch (error) {
+    // Typically Expo Go or a build without the native module: stay in preview.
+    previewReason = 'init-failed';
+    if (__DEV__) console.warn('[purchases] RevenueCat failed to start, using preview mode', error);
+  }
 }
 
-function getProvider(): PurchaseProvider {
-  // Return storeProvider here once react-native-purchases is wired in and REVENUECAT_API_KEY is set.
-  return demoProvider;
+/** True when the itinerary for `dealId` is already paid for on this device. Never throws. */
+export async function isItineraryUnlocked(dealId: string): Promise<boolean> {
+  try {
+    return (await localUnlockedIds()).includes(dealId);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Charges for one itinerary (or succeeds for free in preview mode). An itinerary
+ * this device already owns is never charged again. On success the receipt is
+ * persisted right away; the caller then fetches and stores the itinerary body.
+ */
+export async function unlockItinerary(dealId: string): Promise<PurchaseResult> {
+  if (await isItineraryUnlocked(dealId)) return { status: 'success', alreadyOwned: true };
+
+  const result = await provider.purchaseItinerary(dealId);
+  if (result.status === 'success' && !result.alreadyOwned) {
+    // Best effort: a failed write must not turn a completed payment into an error.
+    await addPurchaseRecord(dealId, result.transactionId).catch(() => undefined);
+  }
+  return result;
+}
+
+/** Re-syncs with the store (store mode) and reports what is unlocked on this device. */
+export function restorePurchases(): Promise<RestoreResult> {
+  return provider.restorePurchases();
 }
 
 export const purchaseService = {
   productId: ITINERARY_PRODUCT_ID,
+  entitlementId: PRO_ENTITLEMENT_ID,
   priceHuf: ITINERARY_PRICE_HUF,
-  get mode() {
-    return getProvider().mode;
+  get mode(): PurchaseMode {
+    return provider.mode;
   },
-  /** True when a RevenueCat key is present, even if the SDK is not wired in yet. */
-  isStoreConfigured: REVENUECAT_API_KEY !== null,
-  purchaseItinerary: (deal: TravelDeal) => getProvider().purchaseItinerary(deal),
-  restorePurchases: () => getProvider().restorePurchases(),
+  get previewReason(): PreviewReason {
+    return previewReason;
+  },
+  unlockItinerary,
+  isItineraryUnlocked,
+  restorePurchases,
 };

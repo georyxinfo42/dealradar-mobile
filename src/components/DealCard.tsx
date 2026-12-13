@@ -8,17 +8,20 @@ import { getOriginTransferCostHuf } from '../lib/data/cityCostEstimates';
 import { openAffiliateLink } from '../lib/openExternalUrl';
 import { buildDealShareMessage, shareText } from '../lib/share/shareText';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
+import { BudgetBadge } from './BudgetBadge';
 
 interface DealCardProps {
   deal: TravelDeal;
   onOpenItinerary: (deal: TravelDeal) => void;
+  /** Tapping the card body opens the detail view. */
+  onOpenDetail: (deal: TravelDeal) => void;
   saved: boolean;
   onToggleSave: (deal: TravelDeal) => void;
   /** The searched budget, for the budget delta pill and the share text. */
   budgetHuf?: number;
 }
 
-function DealCardBase({ deal, onOpenItinerary, saved, onToggleSave, budgetHuf }: DealCardProps) {
+function DealCardBase({ deal, onOpenItinerary, onOpenDetail, saved, onToggleSave, budgetHuf }: DealCardProps) {
   const transferHuf = getOriginTransferCostHuf(deal.origin);
 
   const openFlight = () => openAffiliateLink(deal, 'flight');
@@ -27,7 +30,11 @@ function DealCardBase({ deal, onOpenItinerary, saved, onToggleSave, budgetHuf }:
     shareText(buildDealShareMessage(deal, budgetHuf), `${deal.destinationCity} – ${deal.durationNights} éjszaka`);
 
   return (
-    <View style={styles.card}>
+    <Pressable
+      onPress={() => onOpenDetail(deal)}
+      accessibilityHint="Megnyitja a részleteket"
+      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+    >
       {/* Destination + nights */}
       <View style={styles.topRow}>
         <View style={styles.titleBlock}>
@@ -69,7 +76,7 @@ function DealCardBase({ deal, onOpenItinerary, saved, onToggleSave, budgetHuf }:
         <Text style={styles.price} accessibilityLabel={`Összesen kb. ${formatHuf(deal.totalEstimatedHuf)} fejenként`}>
           {formatHuf(deal.totalEstimatedHuf)}
         </Text>
-        <BudgetDelta total={deal.totalEstimatedHuf} budgetHuf={budgetHuf} overBudget={deal.overBudget} />
+        <BudgetBadge total={deal.totalEstimatedHuf} budgetHuf={budgetHuf} overBudget={deal.overBudget} />
       </View>
 
       <CostBreakdown flight={deal.flightPriceHuf} stay={deal.stayTotalHuf} local={deal.dailySpendTotalHuf} />
@@ -109,30 +116,11 @@ function DealCardBase({ deal, onOpenItinerary, saved, onToggleSave, budgetHuf }:
           </IconButton>
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 export const DealCard = memo(DealCardBase);
-
-function BudgetDelta({ total, budgetHuf, overBudget }: { total: number; budgetHuf?: number; overBudget?: boolean }) {
-  if (!budgetHuf) {
-    return overBudget ? <Text style={[styles.delta, styles.deltaOver]}>Keret felett</Text> : null;
-  }
-  const diff = budgetHuf - total;
-  const within = diff >= 0;
-  const label =
-    diff === 0
-      ? 'Pont a keret'
-      : within
-        ? `-${formatNumber(diff)} Ft kereten belül`
-        : `+${formatNumber(-diff)} Ft keret felett`;
-  return (
-    <Text style={[styles.delta, within ? styles.deltaWithin : styles.deltaOver]} numberOfLines={1}>
-      {label}
-    </Text>
-  );
-}
 
 const COST_PARTS = [
   { key: 'flight', label: 'Repjegy', color: colors.costFlight },
@@ -253,6 +241,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 2,
   },
+  cardPressed: {
+    opacity: 0.96,
+    transform: [{ scale: 0.995 }],
+  },
   topRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -331,23 +323,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
     color: colors.ink,
     fontVariant: ['tabular-nums'],
-  },
-  delta: {
-    overflow: 'hidden',
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    fontSize: 12,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  deltaWithin: {
-    backgroundColor: colors.successSoft,
-    color: colors.success,
-  },
-  deltaOver: {
-    backgroundColor: colors.warningSoft,
-    color: colors.warning,
   },
   breakdown: {
     gap: spacing.sm,

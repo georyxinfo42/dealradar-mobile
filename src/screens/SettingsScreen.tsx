@@ -1,7 +1,17 @@
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronRight, FileText, Handshake, RotateCcw, ShieldCheck, Trash2, type LucideProps } from 'lucide-react-native';
+import {
+  ChevronRight,
+  FileText,
+  Handshake,
+  RefreshCcw,
+  RotateCcw,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  type LucideProps,
+} from 'lucide-react-native';
 import type { AirportCode } from '../types/deals';
 import { isApiConfigured } from '../config/api';
 import {
@@ -11,8 +21,9 @@ import {
   TERMS_OF_USE,
   type LegalDocument,
 } from '../content/legal';
-import { ORIGIN_LABELS } from '../lib/format';
-import { purchaseService } from '../lib/payments/purchaseService';
+import { formatHuf, ORIGIN_LABELS } from '../lib/format';
+import { TRAVEL_STYLES, TRAVEL_STYLE_DESCRIPTIONS, TRAVEL_STYLE_LABELS } from '../lib/onboarding';
+import { purchaseService, type PreviewReason, type PurchaseMode } from '../lib/payments/purchaseService';
 import { clearSearchCache } from '../lib/storage/appStorage';
 import { colors, radius, spacing, TOUCH_TARGET } from '../lib/theme';
 import { useAppData } from '../state/AppDataContext';
@@ -22,10 +33,17 @@ import { LegalModal } from '../components/LegalModal';
 
 const ORIGINS = Object.keys(ORIGIN_LABELS) as AirportCode[];
 
-export function SettingsScreen() {
-  const { preferences, setDefaultOrigin, reloadUnlocked } = useAppData();
+interface SettingsScreenProps {
+  /** Re-opens the onboarding sheet, pre-filled with the current answers. */
+  onOpenOnboarding: () => void;
+}
+
+export function SettingsScreen({ onOpenOnboarding }: SettingsScreenProps) {
+  const { preferences, setDefaultOrigin, setTravelStyle, resetPreferences, reloadUnlocked } = useAppData();
   const [legalDoc, setLegalDoc] = useState<LegalDocument | null>(null);
   const [busy, setBusy] = useState<'cache' | 'restore' | null>(null);
+  const [restoreStatus, setRestoreStatus] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const isPreview = purchaseService.mode === 'preview';
 
   const confirmClearCache = () =>
     Alert.alert(
@@ -51,19 +69,34 @@ export function SettingsScreen() {
       ],
     );
 
+  const confirmResetPreferences = () =>
+    Alert.alert(
+      'Preferenciák visszaállítása',
+      'Az indulási reptér, az utazási stílus és a keret alapértékre áll, és újra megjelenik a bevezető. A mentett utak és a vásárlások megmaradnak.',
+      [
+        { text: 'Mégse', style: 'cancel' },
+        { text: 'Visszaállítás', style: 'destructive', onPress: resetPreferences },
+      ],
+    );
+
   const restore = async () => {
     setBusy('restore');
+    setRestoreStatus(null);
     try {
-      const { dealIds } = await purchaseService.restorePurchases();
+      const result = await purchaseService.restorePurchases();
+      if (result.status === 'error') {
+        setRestoreStatus({ tone: 'error', text: result.message });
+        Alert.alert('Nem sikerült a visszaállítás', result.message);
+        return;
+      }
       await reloadUnlocked();
-      Alert.alert(
-        'Vásárlások visszaállítva',
-        dealIds.length > 0
-          ? `${dealIds.length} feloldott útiterv érhető el a Mentett fülön.`
-          : 'Ezen a készüléken még nincs feloldott útiterv.',
-      );
+      const { title, text } = describeRestore(result.mode, result.proActive, result.dealIds.length);
+      setRestoreStatus({ tone: 'success', text });
+      Alert.alert(title, text);
     } catch {
-      Alert.alert('Nem sikerült', 'Ellenőrizd az internetkapcsolatot, és próbáld újra.');
+      const text = 'Váratlan hiba történt. Próbáld újra egy kicsit később.';
+      setRestoreStatus({ tone: 'error', text });
+      Alert.alert('Nem sikerült a visszaállítás', text);
     } finally {
       setBusy(null);
     }
@@ -75,6 +108,28 @@ export function SettingsScreen() {
         <Text style={styles.title} accessibilityRole="header">
           Beállítások
         </Text>
+
+        <Section title="Utazási profil">
+          <View style={styles.card}>
+            <Text style={styles.hint}>
+              Az „Ajánlott” sorrend ehhez igazodik.
+              {preferences.lastBudgetHuf ? ` Szokásos keret: ${formatHuf(preferences.lastBudgetHuf)}.` : ''}
+            </Text>
+            <View style={styles.chips}>
+              {TRAVEL_STYLES.map((style) => (
+                <Chip
+                  key={style}
+                  label={TRAVEL_STYLE_LABELS[style]}
+                  selected={preferences.travelStyle === style}
+                  onPress={() => setTravelStyle(style)}
+                />
+              ))}
+            </View>
+            <Text style={styles.hint}>{TRAVEL_STYLE_DESCRIPTIONS[preferences.travelStyle]}</Text>
+          </View>
+          <Row icon={SlidersHorizontal} label="Preferenciák újrabeállítása" onPress={onOpenOnboarding} chevron />
+          <Row icon={RefreshCcw} label="Preferenciák visszaállítása" onPress={confirmResetPreferences} />
+        </Section>
 
         <Section title="Alapértelmezett indulás">
           <View style={styles.card}>
@@ -108,6 +163,15 @@ export function SettingsScreen() {
         </Section>
 
         <Section title="Vásárlások">
+          <View style={styles.card}>
+            <View style={styles.statusRow}>
+              <Text style={styles.rowLabel}>Fizetési mód</Text>
+              <Text style={[styles.modeBadge, isPreview ? styles.modeBadgePreview : styles.modeBadgeStore]}>
+                {isPreview ? 'Előnézet' : 'Áruház'}
+              </Text>
+            </View>
+            <Text style={styles.hint}>{PREVIEW_HINTS[purchaseService.previewReason ?? 'store']}</Text>
+          </View>
           <Row
             icon={RotateCcw}
             label="Vásárlások visszaállítása"
@@ -115,6 +179,14 @@ export function SettingsScreen() {
             loading={busy === 'restore'}
             disabled={busy !== null}
           />
+          {restoreStatus ? (
+            <Text
+              style={[styles.status, restoreStatus.tone === 'error' && styles.statusError]}
+              accessibilityLiveRegion="polite"
+            >
+              {restoreStatus.text}
+            </Text>
+          ) : null}
         </Section>
 
         <Section title="Jogi információk">
@@ -128,6 +200,25 @@ export function SettingsScreen() {
       <LegalModal document={legalDoc} onClose={() => setLegalDoc(null)} />
     </SafeAreaView>
   );
+}
+
+const PREVIEW_HINTS: Record<NonNullable<PreviewReason> | 'store', string> = {
+  store: `Az útitervek ára ${formatHuf(purchaseService.priceHuf)}, a fizetés az App Store-on vagy a Google Playen keresztül történik.`,
+  'sdk-missing': 'Előnézeti mód: a fizetés még nincs bekötve, az útitervek ingyen feloldhatók. Nem történik terhelés.',
+  'key-missing': 'Előnézeti mód: a fizetési szolgáltató nincs beállítva, az útitervek ingyen feloldhatók.',
+  'init-failed': 'Előnézeti mód: ebben a környezetben (pl. Expo Go) nem érhető el az áruházi fizetés, az útitervek ingyen feloldhatók.',
+};
+
+function describeRestore(mode: PurchaseMode, proActive: boolean, count: number): { title: string; text: string } {
+  const unlockedText =
+    count > 0 ? `${count} feloldott útiterv érhető el a Mentett fülön.` : 'Ezen a készüléken még nincs feloldott útiterv.';
+  if (mode === 'preview') {
+    return { title: 'Előnézeti mód', text: `Nincs áruházi fiók csatlakoztatva. ${unlockedText}` };
+  }
+  if (proActive) {
+    return { title: 'Vásárlások visszaállítva', text: 'A Pro hozzáférésed aktív: minden útiterv feloldható.' };
+  }
+  return { title: 'Vásárlások visszaállítva', text: unlockedText };
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -238,6 +329,31 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     color: colors.inkFaint,
+  },
+  modeBadge: {
+    overflow: 'hidden',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modeBadgePreview: {
+    color: colors.inkMuted,
+    backgroundColor: colors.surfaceMuted,
+  },
+  modeBadgeStore: {
+    color: colors.primary,
+    backgroundColor: colors.surfaceMuted,
+  },
+  status: {
+    paddingHorizontal: spacing.xs,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.inkMuted,
+  },
+  statusError: {
+    color: colors.danger,
   },
   rowPressed: {
     backgroundColor: colors.surfaceMuted,
