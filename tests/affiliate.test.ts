@@ -141,6 +141,55 @@ describe('affiliate links with configured env (marker, program id, template)', (
   });
 });
 
+describe('Travelpayouts marker 821704 from EXPO_PUBLIC_TRAVELPAYOUTS_MARKER', () => {
+  const MARKER = '821704';
+  let tp: typeof import('../src/lib/affiliate/buildAffiliateUrl');
+
+  before(async () => {
+    delete process.env.EXPO_PUBLIC_AFFILIATE_MARKER;
+    process.env.EXPO_PUBLIC_TRAVELPAYOUTS_MARKER = MARKER;
+    const freshInstance: string = '../src/lib/affiliate/buildAffiliateUrl?travelpayouts';
+    tp = (await import(freshInstance)) as typeof tp;
+  });
+
+  after(() => {
+    delete process.env.EXPO_PUBLIC_TRAVELPAYOUTS_MARKER;
+  });
+
+  test('the legacy Travelpayouts variable is picked up as the marker', () => {
+    assert.equal(tp.AFFILIATE_MARKER, MARKER);
+    assert.equal(tp.isAffiliateConfigured, true);
+  });
+
+  test('flight, stay and activity links carry the marker and utm tracking', () => {
+    const cases = [
+      { kind: 'flight', origin: 'BUD', airportCode: 'FCO', durationNights: 3, departDate: DEPART },
+      { kind: 'stay', destinationCity: 'Róma', destinationCountry: 'Olaszország', durationNights: 3, checkIn: DEPART },
+      { kind: 'activity', destinationCity: 'Róma', destinationCountry: 'Olaszország' },
+    ] as const;
+    for (const target of cases) {
+      const url = new URL(tp.buildAffiliateUrl(target));
+      assert.equal(url.searchParams.getAll('marker').join(','), MARKER, target.kind);
+      assert.equal(url.searchParams.get('utm_source'), 'dealradar');
+      assert.equal(url.searchParams.get('utm_campaign'), target.kind);
+    }
+  });
+
+  test('every button link of a deal (flight, stay, activity, eSIM, insurance) carries the marker', () => {
+    const links = tp.buildDealAffiliateLinks(makeDeal({ id: 'tp', durationNights: 4 }));
+    assert.deepEqual(Object.keys(links).sort(), ['activity', 'esim', 'flight', 'insurance', 'stay']);
+    for (const [kind, link] of Object.entries(links)) {
+      assert.ok(tp.isSafeExternalUrl(link), `${kind}: ${link}`);
+      assert.equal(new URL(link).searchParams.get('marker'), MARKER, `${kind}: ${link}`);
+    }
+  });
+
+  test('an explicit marker option still overrides the env marker', () => {
+    const url = new URL(tp.buildAffiliateUrl({ kind: 'esim', destinationCountry: 'Japán' }, { marker: 'other' }));
+    assert.equal(url.searchParams.get('marker'), 'other');
+  });
+});
+
 describe('link safety and dates', () => {
   test('only absolute https URLs with a real host pass', () => {
     assert.ok(isSafeExternalUrl('https://www.booking.com/x'));
