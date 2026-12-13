@@ -17,7 +17,9 @@
       },
       "infoPlist": {
         "CFBundleDevelopmentRegion": "hu",
-        "CFBundleLocalizations": ["hu"]
+        "CFBundleLocalizations": [
+          "hu"
+        ]
       }
     },
     "android": {
@@ -40,6 +42,12 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "10c2e8ac-aeae-4868-a00f-6148f17b8266"
+      }
+    },
+    "owner": "tomiodor"
   }
 }
