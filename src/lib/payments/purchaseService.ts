@@ -11,14 +11,25 @@ import { addPurchaseRecord, getPurchaseRecords, getUnlockedEntries } from '../st
  *    set, or the SDK fails to start (e.g. Expo Go has no native module).
  *  - store: real purchases through RevenueCat.
  *
+ * react-native-purchases is NOT a dependency yet, so the app always runs in
+ * preview mode today. unlockItinerary() and restorePurchases() never throw or
+ * reject in either mode, so Expo Go and key-less builds are safe.
+ *
  * Going live (needs a development or store build, not Expo Go):
  *   1. npx expo install react-native-purchases
- *   2. In App.tsx, before initPurchases runs:
+ *   2. In App.tsx, uncomment the two lines above the initPurchases() call:
  *        import Purchases from 'react-native-purchases';
  *        registerPurchasesSdk(Purchases);
- *   3. Set EXPO_PUBLIC_REVENUECAT_IOS_KEY / _ANDROID_KEY (.env and EAS env vars).
- *   4. In RevenueCat: add the store product ITINERARY_PRODUCT_ID and, if used,
- *      the entitlement PRO_ENTITLEMENT_ID.
+ *   3. Set the RevenueCat public SDK keys (Project settings > API keys):
+ *        EXPO_PUBLIC_REVENUECAT_IOS_KEY=appl_...
+ *        EXPO_PUBLIC_REVENUECAT_ANDROID_KEY=goog_...
+ *      locally in .env, and for EAS builds as EAS environment variables
+ *      (.env is gitignored, so EAS Build does not see it). Optional fallback
+ *      for both platforms: EXPO_PUBLIC_REVENUECAT_API_KEY. See src/config/api.ts.
+ *   4. In App Store Connect / Google Play Console, create the in-app product
+ *      ITINERARY_PRODUCT_ID ("dealradar_itinerary_2490"), import it into
+ *      RevenueCat, and, if a Pro unlock is offered, attach it to the
+ *      entitlement PRO_ENTITLEMENT_ID ("pro_itinerary").
  */
 
 /** Store product (App Store Connect + Google Play Console). */
@@ -208,9 +219,16 @@ export async function isItineraryUnlocked(dealId: string): Promise<boolean> {
  * persisted right away; the caller then fetches and stores the itinerary body.
  */
 export async function unlockItinerary(dealId: string): Promise<PurchaseResult> {
+  initPurchases(); // No-op after the first call; covers callers that run before App.tsx.
   if (await isItineraryUnlocked(dealId)) return { status: 'success', alreadyOwned: true };
 
-  const result = await provider.purchaseItinerary(dealId);
+  let result: PurchaseResult;
+  try {
+    result = await provider.purchaseItinerary(dealId);
+  } catch {
+    // Providers catch their own errors; this guards against an SDK that throws synchronously.
+    return { status: 'error', message: 'A vásárlás nem sikerült. Próbáld újra később.' };
+  }
   if (result.status === 'success' && !result.alreadyOwned) {
     // Best effort: a failed write must not turn a completed payment into an error.
     await addPurchaseRecord(dealId, result.transactionId).catch(() => undefined);
@@ -218,9 +236,14 @@ export async function unlockItinerary(dealId: string): Promise<PurchaseResult> {
   return result;
 }
 
-/** Re-syncs with the store (store mode) and reports what is unlocked on this device. */
-export function restorePurchases(): Promise<RestoreResult> {
-  return provider.restorePurchases();
+/** Re-syncs with the store (store mode) and reports what is unlocked on this device. Never rejects. */
+export async function restorePurchases(): Promise<RestoreResult> {
+  initPurchases();
+  try {
+    return await provider.restorePurchases();
+  } catch {
+    return { status: 'error', message: 'Nem sikerült visszaállítani a vásárlásokat. Próbáld újra később.' };
+  }
 }
 
 export const purchaseService = {

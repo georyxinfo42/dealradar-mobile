@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -22,14 +22,17 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 //   import Purchases from 'react-native-purchases';
 //   registerPurchasesSdk(Purchases);
 
+// Runs at module load, before the first render: every tab mounts at once and
+// reads purchaseService.mode while rendering, so init must not wait for an effect.
+// Synchronous and never throws.
+initPurchases();
+
 type TabKey = 'search' | 'saved' | 'settings';
 
 /** Fallback for the detail → itinerary hand-off where Modal `onDismiss` does not fire (Android). */
 const HANDOFF_DELAY_MS = 350;
 
 export default function App() {
-  useEffect(initPurchases, []);
-
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
