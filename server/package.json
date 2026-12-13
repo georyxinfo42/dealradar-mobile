@@ -1,0 +1,15 @@
+{
+  "name": "dealradar-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DealRadar backend: live Travelpayouts flight prices for the mobile app. Uses the root project's node_modules (zod, typescript).",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "start": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env --import ./support/register-ts.mjs index.ts",
+    "dev": "node --watch --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env --import ./support/register-ts.mjs index.ts",
+    "typecheck": "tsc --noEmit -p ."
+  }
+}

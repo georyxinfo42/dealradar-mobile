@@ -22,7 +22,7 @@ import {
 } from 'lucide-react-native';
 import type { TravelDeal } from '../types/deals';
 import { ITINERARY_PRICE_HUF } from '../types/itinerary';
-import { formatHuf, formatStops } from '../lib/format';
+import { formatHuf, formatStops, formatTripDates } from '../lib/format';
 import { getOriginTransferCostHuf } from '../lib/data/cityCostEstimates';
 import { ESSENTIALS_DISCLAIMER, getDestinationEssentials } from '../lib/data/destinationEssentials';
 import { buildTemplateItinerary } from '../lib/itinerary/templateItinerary';
@@ -86,6 +86,7 @@ function DetailContent({
   const saved = savedIds.has(deal.id);
   const share = () =>
     shareText(buildDealShareMessage(deal, budgetHuf), `${deal.destinationCity} – ${deal.durationNights} éjszaka`);
+  const tripDates = formatTripDates(deal.departDate, deal.returnDate);
 
   return (
     <SafeAreaView style={styles.root} edges={Platform.OS === 'ios' ? ['bottom'] : ['top', 'bottom']}>
@@ -122,7 +123,11 @@ function DetailContent({
               tone={deal.stopsCount === 0 ? 'success' : 'neutral'}
             />
           ) : null}
-          <Badge icon={<CalendarDays size={13} color={colors.primary} />} label={`${deal.durationNights} éjszaka`} tone="primary" />
+          <Badge
+            icon={<CalendarDays size={13} color={colors.primary} />}
+            label={tripDates ? `${deal.durationNights} éjszaka · ${tripDates}` : `${deal.durationNights} éjszaka`}
+            tone="primary"
+          />
           {resolveTravelers(deal) > 1 ? (
             <Badge icon={<Users size={13} color={colors.primary} />} label={`${resolveTravelers(deal)} fő`} tone="primary" />
           ) : null}

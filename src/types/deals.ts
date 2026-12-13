@@ -69,10 +69,19 @@ export interface TravelDeal {
    * Missing means a solo price, as on deals saved by older app versions.
    */
   travelers?: number;
+  /**
+   * Exact outbound / return dates (YYYY-MM-DD) of a live fare. The flight link
+   * opens these dates, and stay/insurance links use them too. Missing on
+   * estimated deals, whose links use a default upcoming Friday.
+   */
+  departDate?: string;
+  returnDate?: string;
 }
 
 export interface DealSearchResult {
   deals: TravelDeal[];
   /** True when live data was unavailable and mock deals were served instead. */
   isFallback: boolean;
+  /** When the live prices were fetched from the upstream API (ISO 8601). Missing on fallback data. */
+  updatedAt?: string;
 }

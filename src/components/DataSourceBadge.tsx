@@ -1,15 +1,22 @@
 import { StyleSheet, Text, View } from 'react-native';
+import { formatUpdatedAt } from '../lib/format';
 import { colors, radius, spacing } from '../lib/theme';
 
 interface DataSourceBadgeProps {
   isLive: boolean;
-  isCached?: boolean;
+  /** When the live prices were fetched (ISO 8601); shown as "frissítve 14:05". */
+  updatedAt?: string;
+  /** Replaces the default live label (e.g. on the settings screen, where no search ran). */
+  liveLabel?: string;
   compact?: boolean;
 }
 
-/** Small status pill: live prices, cached live prices, or estimated demo data. */
-export function DataSourceBadge({ isLive, isCached, compact }: DataSourceBadgeProps) {
-  const label = !isLive ? 'Becsült árak' : isCached ? 'Élő árak · tárolt' : 'Élő árak';
+/** Small status pill: live prices with their update time, or curated estimates. */
+export function DataSourceBadge({ isLive, updatedAt, liveLabel, compact }: DataSourceBadgeProps) {
+  const updated = updatedAt ? formatUpdatedAt(updatedAt) : null;
+  const label = !isLive
+    ? 'Becsült árak'
+    : (liveLabel ?? (updated ? `Élő ár • frissítve ${updated}` : 'Élő ár • frissítve'));
   const dot = isLive ? colors.primary : colors.warning;
 
   return (

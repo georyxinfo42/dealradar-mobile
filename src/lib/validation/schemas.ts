@@ -9,6 +9,9 @@ import type { Itinerary } from '../../types/itinerary';
 
 const airportCode = z.enum(['BUD', 'VIE', 'BTS']);
 
+/** Calendar day, YYYY-MM-DD. */
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
 export const travelDealSchema = z.object({
   id: z.string().min(1),
   destinationCity: z.string(),
@@ -32,11 +35,14 @@ export const travelDealSchema = z.object({
   typicalFlightPriceHuf: z.number().nonnegative().optional(),
   overBudget: z.boolean().optional(),
   travelers: z.number().int().min(TRAVELERS_MIN).max(TRAVELERS_MAX).optional(),
+  departDate: isoDay.optional(),
+  returnDate: isoDay.optional(),
 }) satisfies z.ZodType<TravelDeal>;
 
 export const dealSearchResponseSchema = z.object({
   deals: z.array(travelDealSchema),
   isFallback: z.boolean().optional(),
+  updatedAt: z.iso.datetime({ offset: true }).optional(),
 });
 
 const itinerarySlotSchema = z.object({

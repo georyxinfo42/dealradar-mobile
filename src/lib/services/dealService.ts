@@ -1,4 +1,4 @@
-import { API_BASE_URL } from '../../config/api';
+import { API_BASE_URL, DEALS_API_ENDPOINT } from '../../config/api';
 import type { DealSearchInput, TravelDeal } from '../../types/deals';
 import type { Itinerary, ItineraryRequest } from '../../types/itinerary';
 import { buildTemplateItinerary } from '../itinerary/templateItinerary';
@@ -6,7 +6,8 @@ import { refineDealsForSearch } from '../providers/dealSelection';
 import { mockDealProvider } from '../providers/mockDealProvider';
 import { getCachedSearch, setCachedSearch } from '../storage/appStorage';
 import { dealSearchResponseSchema, itinerarySchema } from '../validation/schemas';
-import { postJson } from './http';
+import { buildDealsQueryUrl } from './dealsQuery';
+import { getJson, postJson } from './http';
 
 export interface DealFetchResult {
   deals: TravelDeal[];
@@ -14,32 +15,47 @@ export interface DealFetchResult {
   isLive: boolean;
   /** True when served from the on-device 1-hour cache. */
   isCached: boolean;
+  /** When the live prices were fetched upstream (ISO 8601); only set for live results. */
+  updatedAt?: string;
 }
 
-async function mockResult(input: DealSearchInput): Promise<DealFetchResult> {
+async function curatedResult(input: DealSearchInput): Promise<DealFetchResult> {
   return { deals: await mockDealProvider.searchDeals(input), isLive: false, isCached: false };
 }
 
 /**
- * Live deals from `POST {API_BASE_URL}/api/deals` when the backend is configured,
- * with a 1-hour on-device cache. Falls back to mock deals on any network, timeout,
- * server or shape error, so a search always returns something.
+ * Live Travelpayouts deals from `GET {DEALS_API_ENDPOINT}?origin=…&currency=HUF&travelers=…`
+ * when the backend is configured, with a 1-hour on-device cache. Falls back to the
+ * local curated deals on any network, timeout, server or shape error (and when no
+ * backend is set), so a search always returns something and never throws.
  */
 export async function fetchDeals(input: DealSearchInput): Promise<DealFetchResult> {
-  if (!API_BASE_URL) return mockResult(input);
+  if (!DEALS_API_ENDPOINT) return curatedResult(input);
 
   const cached = await getCachedSearch(input);
-  if (cached) return { deals: refineDealsForSearch(cached.deals, input), isLive: true, isCached: true };
+  if (cached) {
+    return {
+      deals: refineDealsForSearch(cached.deals, input),
+      isLive: true,
+      isCached: true,
+      ...(cached.updatedAt ? { updatedAt: cached.updatedAt } : {}),
+    };
+  }
 
   try {
-    const body = dealSearchResponseSchema.parse(await postJson(`${API_BASE_URL}/api/deals`, input));
-    // The server may itself be serving fallback data; don't cache that as live.
+    const body = dealSearchResponseSchema.parse(await getJson(buildDealsQueryUrl(DEALS_API_ENDPOINT, input)));
+    // The server serves curated data itself when it has no live prices; don't cache that as live.
     if (body.isFallback) return { deals: refineDealsForSearch(body.deals, input), isLive: false, isCached: false };
-    // The cache keeps the raw response; group pricing and the country filter are re-applied on every read.
-    await setCachedSearch(input, body.deals);
-    return { deals: refineDealsForSearch(body.deals, input), isLive: true, isCached: false };
+    // Re-applied on every read too; idempotent for deals the server already priced for the group.
+    await setCachedSearch(input, body.deals, body.updatedAt);
+    return {
+      deals: refineDealsForSearch(body.deals, input),
+      isLive: true,
+      isCached: false,
+      ...(body.updatedAt ? { updatedAt: body.updatedAt } : {}),
+    };
   } catch {
-    return mockResult(input);
+    return curatedResult(input);
   }
 }
 

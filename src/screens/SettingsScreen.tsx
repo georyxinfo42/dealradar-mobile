@@ -13,7 +13,7 @@ import {
   type LucideProps,
 } from 'lucide-react-native';
 import type { AirportCode } from '../types/deals';
-import { isApiConfigured } from '../config/api';
+import { isDealsApiConfigured } from '../config/api';
 import {
   PARTNER_DISCLOSURE,
   PARTNER_DISCLOSURE_SHORT,
@@ -151,11 +151,11 @@ export function SettingsScreen({ onOpenOnboarding }: SettingsScreenProps) {
           <View style={styles.card}>
             <View style={styles.statusRow}>
               <Text style={styles.rowLabel}>Adatforrás</Text>
-              <DataSourceBadge isLive={isApiConfigured} />
+              <DataSourceBadge isLive={isDealsApiConfigured} liveLabel="Élő árak" />
             </View>
             <Text style={styles.hint}>
-              {isApiConfigured
-                ? 'Az árak a szerverünkről érkeznek, és 1 órán át a készüléken tároljuk őket. Ha a szerver nem elérhető, becsült árakat mutatunk.'
+              {isDealsApiConfigured
+                ? 'A repjegyárak valós, friss adatok a szerverünkről (óránként frissülnek), és 1 órán át a készüléken tároljuk őket. Ha a szerver nem elérhető, becsült árakat mutatunk.'
                 : 'Szerver nincs beállítva: az alkalmazás beépített, becsült árakkal működik.'}
             </Text>
           </View>

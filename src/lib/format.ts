@@ -52,3 +52,33 @@ export function formatDestinationFilter(input: Pick<DealSearchInput, 'region' | 
   if (countries.length === 0) return REGION_LABELS[input.region];
   return countries.length === 1 ? countries[0] : `${countries[0]} +${countries.length - 1}`;
 }
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * Short local time of a price update: "14:05" today, "12. 13. 14:05" on another
+ * day. Null for an invalid timestamp.
+ */
+export function formatUpdatedAt(iso: string, now: Date = new Date()): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  const sameDay = date.toDateString() === now.toDateString();
+  return sameDay ? time : `${pad2(date.getMonth() + 1)}. ${pad2(date.getDate())}. ${time}`;
+}
+
+const MONTHS_SHORT_HU = ['jan.', 'febr.', 'márc.', 'ápr.', 'máj.', 'jún.', 'júl.', 'aug.', 'szept.', 'okt.', 'nov.', 'dec.'];
+
+/** "máj. 15. – máj. 18." for YYYY-MM-DD dates; null when either is missing or malformed. */
+export function formatTripDates(departDate: string | undefined, returnDate: string | undefined): string | null {
+  const parse = (value: string | undefined) => {
+    const match = value ? /^\d{4}-(\d{2})-(\d{2})$/.exec(value) : null;
+    if (!match) return null;
+    const month = Number(match[1]);
+    const day = Number(match[2]);
+    return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? `${MONTHS_SHORT_HU[month - 1]} ${day}.` : null;
+  };
+  const from = parse(departDate);
+  const to = parse(returnDate);
+  return from && to ? `${from} – ${to}` : null;
+}

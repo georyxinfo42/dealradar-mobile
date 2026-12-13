@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AirportCode, DealSearchInput, TravelDeal, TravelStyle } from '../../types/deals';
 import type { Itinerary } from '../../types/itinerary';
 import { airportCodeSchema, itinerarySchema, travelDealSchema, travelStyleSchema } from '../validation/schemas';
+import { resolveTravelers } from '../travelers';
 
 /**
  * Typed, versioned wrappers around AsyncStorage. Every read is validated and
@@ -178,11 +179,17 @@ export async function addPurchaseRecord(dealId: string, transactionId?: string):
 const cachedSearchSchema = z.object({
   storedAt: z.number(),
   deals: z.array(travelDealSchema),
+  /** When the backend fetched the prices upstream (ISO 8601). */
+  updatedAt: z.string().optional(),
 });
 export type CachedSearch = z.infer<typeof cachedSearchSchema>;
 
+/**
+ * Group size and countries are part of the key: live responses are priced and
+ * filtered for them, and their flight links carry the passenger count.
+ */
 const searchCacheKey = (input: DealSearchInput) =>
-  `${SEARCH_CACHE_PREFIX}${input.origin}|${input.region}|${input.duration}|${input.customNights ?? ''}|${input.budgetHuf}`;
+  `${SEARCH_CACHE_PREFIX}${input.origin}|${input.region}|${input.duration}|${input.customNights ?? ''}|${input.budgetHuf}|${resolveTravelers(input)}|${(input.countries ?? []).join(',')}`;
 
 /** Returns a cached response younger than the TTL, removing it if it has expired. */
 export async function getCachedSearch(input: DealSearchInput, now = Date.now()): Promise<CachedSearch | null> {
@@ -196,9 +203,10 @@ export async function getCachedSearch(input: DealSearchInput, now = Date.now()):
   return cached;
 }
 
-export async function setCachedSearch(input: DealSearchInput, deals: TravelDeal[]): Promise<void> {
+export async function setCachedSearch(input: DealSearchInput, deals: TravelDeal[], updatedAt?: string): Promise<void> {
   try {
-    await writeJson(searchCacheKey(input), { storedAt: Date.now(), deals } satisfies CachedSearch);
+    const entry: CachedSearch = { storedAt: Date.now(), deals, ...(updatedAt ? { updatedAt } : {}) };
+    await writeJson(searchCacheKey(input), entry);
   } catch {
     // Caching is best effort; a full disk must not break a search.
   }

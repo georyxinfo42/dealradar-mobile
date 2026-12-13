@@ -334,6 +334,15 @@ export function buildAffiliateUrl(target: AffiliateTarget, options: AffiliateOpt
 
 export type DealAffiliateLinks = Record<AffiliateKind, string>;
 
+/** Local-midnight Date for a YYYY-MM-DD string; undefined when missing or invalid. */
+export function parseIsoDay(value: string | undefined): Date | undefined {
+  const match = value ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+  if (!match) return undefined;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(year, month - 1, day);
+  return date.getMonth() === month - 1 && date.getDate() === day ? date : undefined;
+}
+
 /** Upstream deep links only; generic search links (mock data, older saved deals) are rebuilt. */
 function upstreamDeepLink(deal: TravelDeal): string | undefined {
   const isGenericSearch = /google\.com\/travel|skyscanner\.|tp\.media/i.test(deal.bookingUrl);
@@ -351,6 +360,7 @@ export function buildDealAffiliateUrl(deal: TravelDeal, kind: AffiliateKind, opt
           airportCode: deal.airportCode,
           durationNights: deal.durationNights,
           travelers: resolveTravelers(deal),
+          departDate: parseIsoDay(deal.departDate),
           deepLink: upstreamDeepLink(deal),
         },
         options,
@@ -363,6 +373,7 @@ export function buildDealAffiliateUrl(deal: TravelDeal, kind: AffiliateKind, opt
           destinationCountry: deal.destinationCountry,
           durationNights: deal.durationNights,
           travelers: resolveTravelers(deal),
+          checkIn: parseIsoDay(deal.departDate),
         },
         options,
       );
@@ -373,7 +384,12 @@ export function buildDealAffiliateUrl(deal: TravelDeal, kind: AffiliateKind, opt
       );
     case 'insurance':
       return buildAffiliateUrl(
-        { kind, destinationCountry: deal.destinationCountry, durationNights: deal.durationNights },
+        {
+          kind,
+          destinationCountry: deal.destinationCountry,
+          durationNights: deal.durationNights,
+          startDate: parseIsoDay(deal.departDate),
+        },
         options,
       );
     case 'esim':

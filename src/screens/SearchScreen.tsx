@@ -28,7 +28,7 @@ import { SortBar } from '../components/SortBar';
 import { DataSourceBadge } from '../components/DataSourceBadge';
 import { CountryPickerModal } from '../components/CountryPickerModal';
 
-type Source = Pick<DealFetchResult, 'isLive' | 'isCached'>;
+type Source = Pick<DealFetchResult, 'isLive' | 'updatedAt'>;
 
 interface SearchScreenProps {
   onOpenItinerary: (deal: TravelDeal) => void;
@@ -65,7 +65,7 @@ export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScree
       const result = await fetchDeals(input);
       if (id === requestId.current) {
         setDeals(result.deals);
-        setSource({ isLive: result.isLive, isCached: result.isCached });
+        setSource({ isLive: result.isLive, updatedAt: result.updatedAt });
       }
     } catch {
       if (id === requestId.current) {
@@ -194,7 +194,7 @@ export function SearchScreen({ onOpenItinerary, onOpenDetail, ref }: SearchScree
               {withinCount} kereten belül
               {withinCount < sortedDeals.length ? ` · ${sortedDeals.length - withinCount} felette` : ''}
             </Text>
-            {source ? <DataSourceBadge isLive={source.isLive} isCached={source.isCached} compact /> : null}
+            {source ? <DataSourceBadge isLive={source.isLive} updatedAt={source.updatedAt} compact /> : null}
           </View>
         </>
       ) : null}

@@ -1,9 +1,9 @@
 import { memo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowUpRight, Bus, Heart, Plane, Share2, Sparkles, Users } from 'lucide-react-native';
+import { ArrowUpRight, Bus, CalendarDays, Heart, Plane, Share2, Sparkles, Users } from 'lucide-react-native';
 import type { TravelDeal } from '../types/deals';
 import { ITINERARY_PRICE_HUF } from '../types/itinerary';
-import { formatHuf, formatNumber, formatStops } from '../lib/format';
+import { formatHuf, formatNumber, formatStops, formatTripDates } from '../lib/format';
 import { getOriginTransferCostHuf } from '../lib/data/cityCostEstimates';
 import { openAffiliateLink } from '../lib/openExternalUrl';
 import { groupTotalHuf, resolveTravelers } from '../lib/travelers';
@@ -30,6 +30,7 @@ function DealCardBase({ deal, onOpenItinerary, onOpenDetail, saved, onToggleSave
   const openStay = () => openAffiliateLink(deal, 'stay');
   const share = () =>
     shareText(buildDealShareMessage(deal, budgetHuf), `${deal.destinationCity} – ${deal.durationNights} éjszaka`);
+  const tripDates = formatTripDates(deal.departDate, deal.returnDate);
 
   return (
     <Pressable
@@ -53,8 +54,9 @@ function DealCardBase({ deal, onOpenItinerary, onOpenDetail, saved, onToggleSave
         </View>
       </View>
 
-      {/* Airline, stops, transfer */}
+      {/* Exact dates (live fares), airline, stops, transfer */}
       <View style={styles.metaRow}>
+        {tripDates ? <Pill icon={<CalendarDays size={13} color={colors.inkMuted} />} label={tripDates} /> : null}
         {deal.airlineName ? (
           <Pill icon={<Plane size={13} color={colors.inkMuted} />} label={deal.airlineName} />
         ) : null}
